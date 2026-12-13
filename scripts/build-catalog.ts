@@ -253,6 +253,10 @@ for (const game of games) {
       const known = new Set(catalog.units.map((unit) => unit.n.toLowerCase()))
       for (const unit of fromSnapshot(game).units) if (!known.has(unit.n.toLowerCase())) catalog.units.push(unit)
     }
+    // Wiki pictures go through the site's /api/img cache: these wikis block hotlinked images.
+    for (const list of [catalog.units, catalog.weapons, catalog.sets]) {
+      for (const entry of list) if (/^https:\/\/(static\.wikia\.nocookie\.net|endfield\.wiki\.gg|iopwiki\.com)\//.test(entry.i)) entry.i = `/api/img?u=${encodeURIComponent(entry.i)}`
+    }
     const json = JSON.stringify(catalog)
     if (!existsSync(path) || readFileSync(path, 'utf8') !== json) writeFileSync(path, json)
     console.log(`${game.padEnd(10)} units ${catalog.units.length}, weapons ${catalog.weapons.length}, sets ${catalog.sets.length}`)

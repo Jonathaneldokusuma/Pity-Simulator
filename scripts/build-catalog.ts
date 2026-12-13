@@ -259,10 +259,21 @@ const wikiGames: Record<string, [string, string, string?]> = {
   p5x: ['megamitensei.fandom.com', 'Phantom Thieves (P5X)'],
 }
 
+/** Rarity categories on each wiki, mapped to 5 (top) / 4 / 3. */
+const wikiRarity: Record<string, [string, number][]> = {
+  nikke: [['SSR', 5], ['SR', 4], ['R', 3]],
+  gf2: [['GFL2 Elite Dolls', 5], ['GFL2 Standard Dolls', 4]],
+  nte: [['S-Rank Items', 5], ['A-Rank Items', 4]],
+}
+
 async function fromWiki(game: string): Promise<Catalog> {
   const [host, category, weaponCategory] = wikiGames[game]
+  const rarity = wikiRarity[game] ? await rarityOf(host, wikiRarity[game]) : new Map<string, number>()
   const units = (await wikiPages(host, category))
-    .map((unit) => ({ ...unit, n: unit.n.replace(/ \((GFL2|P5X|NIKKE|character|Exilium)\)$/i, '') }))
+    .map((unit) => {
+      const n = unit.n.replace(/ \((GFL2|P5X|NIKKE|character|Exilium)\)$/i, '')
+      return { ...unit, n, r: rarity.get(unit.n.toLowerCase()) ?? rarity.get(n.toLowerCase()) }
+    })
     .filter((unit) => !/^(characters?|playable characters)$/i.test(unit.n))
   const weapons = weaponCategory ? await wikiPages(host, weaponCategory) : []
   return { units: byName(units), weapons: byName(weapons), sets: [] }

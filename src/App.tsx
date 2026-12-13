@@ -69,6 +69,8 @@ type BannerChoice = {
   isCollab?: boolean
   startAt?: string
   isLive?: boolean
+  /** Official banner artwork */
+  art?: string
 }
 
 type GenshinDbCharacter = {
@@ -358,6 +360,8 @@ type BannerCategory = {
   id: string
   label: string
   kind: 'character' | 'weapon' | 'pool'
+  /** Which live banner list to show (LiveBanner.category); default 'character' */
+  source?: string
   overrides?: Partial<BannerRules>
 }
 
@@ -370,7 +374,7 @@ const categoriesByPreset: Record<string, BannerCategory[]> = {
   'genshin-character': [
     { id: 'character', label: 'Character Event', kind: 'character' },
     { id: 'weapon', label: 'Weapon', kind: 'weapon', overrides: { baseFiveRate: 0.7, softPityStart: 63, hardPity: 80, baseFourRate: 6, guaranteeRate: 75 } },
-    { id: 'chronicled', label: 'Chronicled', kind: 'pool', overrides: { banner: 'Chronicled Wish', featuredName: 'Chosen 5★', featuredPool: ['Chosen 5★'], guaranteeRate: 50 } },
+    { id: 'chronicled', label: 'Chronicled', kind: 'character', source: 'chronicled' },
     standardCategory('Standard'),
   ],
   'star-rail-character': [
@@ -380,8 +384,6 @@ const categoriesByPreset: Record<string, BannerCategory[]> = {
   ],
   'zenless-signal': [
     { id: 'character', label: 'Exclusive Channel', kind: 'character' },
-    { id: 'w-engine', label: 'W-Engine', kind: 'pool', overrides: { banner: 'W-Engine Channel', featuredName: 'Signature S-rank W-Engine', featuredPool: ['Signature S-rank W-Engine'], offBannerPool: ['Standard S-rank W-Engine'], baseFiveRate: 1, softPityStart: 65, hardPity: 80, baseFourRate: 15, guaranteeRate: 75 } },
-    { id: 'bangboo', label: 'Bangboo', kind: 'pool', overrides: { banner: 'Bangboo Channel', featuredName: 'Featured S-rank Bangboo', featuredPool: ['Featured S-rank Bangboo'], baseFiveRate: 2, softPityStart: 80, hardPity: 80, baseFourRate: 15, guaranteeRate: 100, hasGuarantee: false, currencyName: 'Boopon', pullCost: 1 } },
     standardCategory('Stable Channel'),
   ],
   'wuwa-convene': [
@@ -391,12 +393,12 @@ const categoriesByPreset: Record<string, BannerCategory[]> = {
   ],
   arknights: [
     { id: 'character', label: 'Headhunting', kind: 'character' },
-    { id: 'limited', label: 'Limited', kind: 'character', overrides: { banner: 'Limited Headhunting', guaranteeRate: 70 } },
+    { id: 'limited', label: 'Limited', kind: 'character', source: 'limited', overrides: { guaranteeRate: 70 } },
     standardCategory('Standard'),
   ],
   fgo: [
-    { id: 'character', label: 'Pick-up', kind: 'character' },
-    { id: 'ce', label: 'Craft Essence', kind: 'pool', overrides: { banner: 'CE Pick-up', featuredName: 'Pick-up 5★ CE', featuredPool: ['Pick-up 5★ CE'], guaranteeRate: 70, baseFiveRate: 4, softPityStart: 330, hardPity: 330 } },
+    { id: 'limited', label: 'Limited pick-up', kind: 'character', source: 'limited' },
+    { id: 'character', label: 'Permanent pick-up', kind: 'character' },
     standardCategory('Story'),
   ],
 }
@@ -543,8 +545,8 @@ function liveToChoice(banner: LiveBanner): BannerChoice {
   return {
     id: banner.id,
     name: banner.name,
-    featuredName: banner.name,
-    featuredNames: [banner.name],
+    featuredName: banner.featured?.[0] ?? banner.name,
+    featuredNames: banner.featured ?? [banner.name],
     imageUrl: banner.imageUrl || defaultCharacterAsset,
     version: banner.version,
     phase: banner.phase,
@@ -552,16 +554,29 @@ function liveToChoice(banner: LiveBanner): BannerChoice {
     isCollab: banner.collab || collaborationNames.has(banner.name.toLowerCase()),
     startAt: banner.startAt,
     isLive: true,
+    art: banner.art,
   }
+}
+
+const startTime = (choice: BannerChoice) => Date.parse((choice.startAt ?? '').replace(' CST', '+08:00').replace(' UTC', 'Z').replace(' ', 'T')) || 0
+
+/** The newest banner that has already started (falls back to the newest upcoming one). */
+function newestChoice(choices: BannerChoice[]): BannerChoice | undefined {
+  const released = choices.filter((choice) => !isUpcoming(choice))
+  const pool = released.length > 0 ? released : choices
+  return [...pool].sort((a, b) => startTime(b) - startTime(a) || sortVersions(a.version, b.version) || (b.phase ?? 0) - (a.phase ?? 0))[0]
 }
 
 // Curated lists win (they carry verified 4-stars); live data fills every gap
 // and adds new/upcoming banners as soon as the source publishes them.
 function mergeLiveChoices(base: BannerChoice[], live: LiveBanner[]): BannerChoice[] {
   const known = new Set(base.map((choice) => liveChoiceKey(choice.featuredName, choice.version)))
-  const startByKey = new Map(live.map((banner) => [liveChoiceKey(banner.name, banner.version), banner.startAt]))
+  const liveByKey = new Map(live.map((banner) => [liveChoiceKey(banner.name, banner.version), banner]))
   const extra = live.filter((banner) => !known.has(liveChoiceKey(banner.name, banner.version))).map(liveToChoice)
-  return [...base.map((choice) => ({ ...choice, startAt: choice.startAt ?? startByKey.get(liveChoiceKey(choice.featuredName, choice.version)) })), ...extra]
+  return [...base.map((choice) => {
+    const match = liveByKey.get(liveChoiceKey(choice.featuredName, choice.version))
+    return { ...choice, startAt: choice.startAt ?? match?.startAt, art: choice.art ?? match?.art }
+  }), ...extra]
     .sort((a, b) => sortVersions(a.version, b.version) || (b.phase ?? 0) - (a.phase ?? 0))
 }
 
@@ -783,6 +798,7 @@ function App() {
 
   // Load the active game's bundled snapshot, then try the live feed on top of it.
   const requestedGames = useRef(new Set<LiveGame>())
+  const userPickedBanner = useRef(false)
   useEffect(() => {
     if (!activeGame || requestedGames.current.has(activeGame)) return
     requestedGames.current.add(activeGame)
@@ -799,21 +815,33 @@ function App() {
   // When a game's banner list arrives, select its latest released banner.
   useEffect(() => {
     if (!activeGame || selectedWishType !== 'character' || selectedBannerVersion !== 'All versions' || activeCategory?.kind === 'pool') return
-    const choices = characterChoicesFor(selectedPresetId)
-    if (choices.length > 0 && !choices.some((choice) => choice.id === selectedBannerId)) {
-      selectBanner(choices.find((choice) => !isUpcoming(choice)) ?? choices[0], 'character')
+    const choices = characterChoicesFor(selectedPresetId, activeCategory?.source)
+    const newest = newestChoice(choices)
+    // Follow the newest banner until the user picks one themselves.
+    if (newest && newest.id !== selectedBannerId && (!userPickedBanner.current || !choices.some((choice) => choice.id === selectedBannerId))) {
+      selectBanner(newest, 'character')
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveByGame, selectedPresetId])
 
-  function characterChoicesFor(presetId: string): BannerChoice[] {
+  function weaponChoicesFor(presetId: string): BannerChoice[] {
     const game = presetToGame[presetId]
+    const live = game ? (liveByGame[game] ?? []).filter((banner) => banner.category === 'weapon') : []
+    return live.length > 0 ? live.map(liveToChoice) : weaponChoicesByPreset[presetId] ?? []
+  }
+
+  function characterChoicesFor(presetId: string, source = 'character'): BannerChoice[] {
+    const game = presetToGame[presetId]
+    if (source !== 'character') {
+      return game ? (liveByGame[game] ?? []).filter((banner) => banner.category === source).map(liveToChoice) : []
+    }
     const base = presetId === 'genshin-character'
       ? liveGenshinBanners
       : presetId === 'star-rail-character' ? starRailCharacterBanners
         : presetId === 'wuwa-convene' ? wuwaCharacterBanners
           : bannerChoices[presetId] ?? []
-    return game ? mergeLiveChoices(base, liveByGame[game] ?? []) : base
+    const live = (liveByGame[game] ?? []).filter((banner) => !banner.category || banner.category === 'character')
+    return game ? mergeLiveChoices(base, live) : base
   }
 
   const activeRules = useMemo(() => normalizeRules(rules), [rules])
@@ -842,8 +870,8 @@ function App() {
   const activeBannerChoices = activeCategory?.kind === 'pool'
     ? []
     : selectedWishType === 'weapon'
-      ? weaponChoicesByPreset[activeRules.id] ?? []
-      : characterChoicesFor(activeRules.id)
+      ? weaponChoicesFor(activeRules.id)
+      : characterChoicesFor(activeRules.id, activeCategory?.source)
   const bannerVersions = activeRules.id === 'genshin-character'
     ? ['All versions', ...Array.from(new Set([...genshinVersions, ...activeBannerChoices.map((choice) => choice.version)])).sort(sortVersions)]
     : ['All versions', ...Array.from(new Set(activeBannerChoices.map((choice) => choice.version))).sort(sortVersions)]
@@ -865,13 +893,14 @@ function App() {
 
   function selectPreset(preset: BannerRules) {
     setSelectedPresetId(preset.id)
+    userPickedBanner.current = false
     setBannerQuery('')
     try { localStorage.setItem('pity.game', preset.id) } catch { /* storage unavailable */ }
     setRules(copyRules(preset))
     resetSession()
     setSourceState('idle')
     setSourceMessage('')
-    const firstChoice = characterChoicesFor(preset.id).find((choice) => !isUpcoming(choice)) ?? characterChoicesFor(preset.id)[0]
+    const firstChoice = newestChoice(characterChoicesFor(preset.id))
     if (firstChoice) {
       setSelectedBannerId(firstChoice.id)
       setRules((current) => ({
@@ -916,8 +945,8 @@ function App() {
     }
     const wishType = category.kind
     setSelectedWishType(wishType)
-    const choices = wishType === 'character' ? characterChoicesFor(preset.id) : weaponChoicesByPreset[preset.id] ?? []
-    const first = choices.find((choice) => !isUpcoming(choice)) ?? choices[0]
+    const choices = wishType === 'character' ? characterChoicesFor(preset.id, category.source) : weaponChoicesFor(preset.id)
+    const first = newestChoice(choices)
     setRules((current) => ({ ...current, ...base, ...category.overrides }))
     if (first) selectBanner(first, wishType)
     else resetSession()
@@ -1103,19 +1132,9 @@ function App() {
       })
       setGenshinReleaseVersions(releaseMap)
 
-      setRules((current) => current.id !== 'genshin-character' || selectedWishType !== 'character' ? current : ({
-        ...current,
-        banner: `${characterBanners[0].name} Banner`,
-        featuredName: characterBanners[0].featuredName,
-        featuredPool: characterBanners[0].featuredNames ?? [characterBanners[0].featuredName],
-        imageUrl: characterBanners[0].imageUrl,
-        fourStarPool: characterBanners[0].featuredFourStars,
-        bannerVersion: characterBanners[0].version,
-      }))
+      // Only refresh artwork/metadata; the banner selection stays on the newest banner.
       setLiveGenshinBanners(characterBanners)
-      setSelectedBannerId((current) => rulesIdRef.current === 'genshin-character' && selectedWishType === 'character' ? characterBanners[0].id : current)
-      setSourceState('loaded')
-      setSourceMessage(`Loaded ${characterBanners.length} patch banner records with metadata.`)
+      if (rulesIdRef.current === 'genshin-character') setSourceState('loaded')
     } catch {
       setSourceState('error')
       setSourceMessage('Could not reach the API. The built-in preset is still available.')
@@ -1289,10 +1308,15 @@ function App() {
   const kindLabel = activeRules.bannerKind === 'weapon'
     ? activeRules.id === 'star-rail-character' ? 'Light cone' : 'Weapon'
     : 'Character'
+  const tabCover = (presetId: string) => {
+    const game = presetToGame[presetId]
+    const newest = game ? liveByGame[game]?.find((banner) => banner.imageUrl && (!banner.category || banner.category === 'character' || banner.category === 'limited')) : undefined
+    return newest?.imageUrl || coverFor(presetId)
+  }
   const iconFor = (name: string) =>
     getRewardImage(name) || (selectedChoice && name === selectedChoice.featuredName ? selectedChoice.imageUrl : '')
   const stageIcon = selectedChoice?.imageUrl || iconFor(activeRules.featuredPool[0] ?? '') || ''
-  const stageSplash = stageIcon ? splashUrl(stageIcon) : ''
+  const stageSplash = selectedChoice?.art || (stageIcon ? splashUrl(stageIcon) : '')
   const rosterFeatured = activeRules.featuredPool.length > 0 ? activeRules.featuredPool : [activeRules.featuredName]
   const rosterFour = (activeRules.fourStarPool.length > 0 ? activeRules.fourStarPool : activePreset?.fourStarPool ?? []).slice(0, 8)
   const rosterStandard = (activeRules.offBannerPool.length > 0 ? activeRules.offBannerPool : [activeRules.offBannerName]).slice(0, 12)
@@ -1326,8 +1350,8 @@ function App() {
             onClick={() => selectPreset(preset)}
           >
             <span className="game-mark" aria-hidden="true">
-              {coverFor(preset.id)
-                ? <img src={coverFor(preset.id)} alt="" loading="lazy" />
+              {tabCover(preset.id)
+                ? <img src={tabCover(preset.id)} alt="" loading="lazy" />
                 : preset.short ?? preset.game.slice(0, 2)}
             </span>
             <span className="game-name">{preset.game}</span>
@@ -1348,7 +1372,7 @@ function App() {
       <div className="layout">
       <div className="col-main">
       <section className="stage" aria-labelledby="summon-heading">
-        <div className="stage-art" data-splash={stageSplash ? 'true' : 'false'}>
+        <div className="stage-art" data-splash={stageSplash ? 'true' : 'false'} data-art={selectedChoice?.art ? 'true' : 'false'}>
           {stageSplash ? (
             <img
               className="stage-splash"
@@ -1377,7 +1401,7 @@ function App() {
             {activeRules.game}
             <span>{activeCategory?.label ?? kindLabel}</span>
           </p>
-          <h1 id="summon-heading">{selectedChoice?.name ?? activeRules.featuredName}</h1>
+          <h1 id="summon-heading" className={(selectedChoice?.name ?? activeRules.featuredName).length > 16 ? 'long' : undefined}>{selectedChoice?.name ?? activeRules.featuredName}</h1>
           <p className="stage-meta">
             {selectedChoice
               ? <>{versionLabel(selectedChoice.version)}{selectedChoice.phase ? ` · Phase ${selectedChoice.phase}` : ''}{isUpcoming(selectedChoice) && <span className="tag soon">Upcoming</span>}{selectedChoice.isCollab && <span className="tag collab">Collab</span>}</>
@@ -1465,7 +1489,10 @@ function App() {
                 className={`choice ${selectedBannerId === choice.id ? 'active' : ''}`}
                 key={choice.id}
                 type="button"
-                onClick={() => selectBanner(choice)}
+                onClick={() => {
+                  userPickedBanner.current = true
+                  selectBanner(choice)
+                }}
               >
                 <img src={choice.imageUrl} alt="" loading="lazy" onError={handleImageFallback} />
                 <span className="choice-name">{choice.name}</span>

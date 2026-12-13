@@ -8,6 +8,9 @@ export type LiveBanner = {
   startAt: string
   imageUrl: string
   collab: boolean
+  category?: string
+  featured?: string[]
+  art?: string
 }
 
 export type LiveGame =

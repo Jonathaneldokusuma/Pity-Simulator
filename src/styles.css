@@ -1085,3 +1085,7 @@ a.btn { text-decoration: none; color: inherit; }
 .post-image { justify-self: start; display: block; max-width: min(100%, 560px); }
 .post-image img { max-height: 420px; width: auto; border-radius: 12px; border: 1px solid var(--line); }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+
+/* Search boxes inside forms: icon and input on one line. */
+.form label.picker-search { display: flex; flex-direction: row; align-items: center; gap: 8px; color: var(--soft); }
+.form label.picker-search svg { flex: none; }

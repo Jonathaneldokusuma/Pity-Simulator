@@ -198,10 +198,27 @@ async function endfield(): Promise<Catalog> {
     wikiNames(host, 'Gear sets', / gear set$/i),
     rarityOf(host, [['6-star operators', 6], ['5-star operators', 5], ['4-star operators', 4]]),
   ])
+  // A set has no picture of its own: use one of its gear pieces (armor first).
+  const withIcons = await Promise.all(sets.filter((set) => set.n && !/^gear sets?$/i.test(set.n)).map(async (set) => {
+    const pieces = await wikiNames(host, `${set.n} gear set`, /$^/).catch(() => [])
+    const piece = pieces.find((entry) => /armor|plate|vest|suit|jacket/i.test(entry.n)) ?? pieces[0]
+    if (!piece) {
+      // No piece list: look for picture files named after the set instead.
+      const prefix = set.n.replace(/\s*[αβγδ]$/, '')
+      const query = new URLSearchParams({ action: 'query', format: 'json', list: 'allimages', aiprefix: prefix, ailimit: '30' })
+      const found = await get<{ query: { allimages: { name: string; url: string }[] } }>(`https://${host}/api.php?${query}`).catch(() => null)
+      const images = (found?.query.allimages ?? []).filter((image) => !/formula|icon|banner/i.test(image.name))
+      const pick = images.find((image) => /armor|plate|vest/i.test(image.name)) ?? images[0]
+      return pick ? { ...set, i: pick.url } : set
+    }
+    const files = await wikiQuery(host, { titles: `File:${piece.n}.png`, prop: 'imageinfo', iiprop: 'url', iiurlwidth: '120' }).catch(() => [])
+    const info = files[0]?.imageinfo?.[0]
+    return info ? { ...set, i: info.thumburl ?? info.url } : set
+  }))
   return {
+    sets: byName(withIcons),
     units: byName(units.map((unit) => ({ ...unit, r: rarity.get(unit.n.toLowerCase()) ?? rarity.get(unit.n.replace(/ \(.*\)$/, '').toLowerCase()) }))),
     weapons: byName(weapons),
-    sets: byName(sets.filter((set) => set.n && !/^gear sets?$/i.test(set.n))),
   }
 }
 

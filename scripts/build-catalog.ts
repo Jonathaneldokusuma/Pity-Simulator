@@ -1,0 +1,138 @@
+/**
+ * Builds src/data/catalog/{game}.json: units, weapons and gear sets with icons,
+ * used by the build and team pickers. Run: npm run catalog
+ *
+ * Sources: Project Amber (Genshin), StarRailRes (Star Rail), Enka (ZZZ),
+ * Encore (Wuthering Waves); other games use the banner snapshots.
+ */
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+
+type Entry = { n: string; i: string; r?: number }
+type Catalog = { units: Entry[]; weapons: Entry[]; sets: Entry[] }
+
+const OUT = 'src/data/catalog'
+const UA = { 'user-agent': 'gacha-hub catalog builder (fan site)' }
+
+async function get<T>(url: string): Promise<T> {
+  const response = await fetch(url, { headers: UA })
+  if (!response.ok) throw new Error(`${url}: ${response.status}`)
+  return response.json() as Promise<T>
+}
+
+const byName = (list: Entry[]) => {
+  const seen = new Map<string, Entry>()
+  for (const entry of list) if (entry.n && !seen.has(entry.n.toLowerCase())) seen.set(entry.n.toLowerCase(), entry)
+  return [...seen.values()].sort((a, b) => (b.r ?? 0) - (a.r ?? 0) || a.n.localeCompare(b.n))
+}
+
+async function genshin(): Promise<Catalog> {
+  const base = 'https://gi.yatta.moe/api/v2/en'
+  const ui = (icon: string) => `https://gi.yatta.moe/assets/UI/${icon}.png`
+  type Items<T> = { data: { items: Record<string, T> } }
+  const [avatars, weapons, relics] = await Promise.all([
+    get<Items<{ name: string; icon: string; rank: number; id: string | number }>>(`${base}/avatar`),
+    get<Items<{ name: string; icon: string; rank: number }>>(`${base}/weapon`),
+    get<Items<{ name: string; icon: string; levelList: number[] }>>(`${base}/reliquary`),
+  ])
+  return {
+    units: byName(Object.values(avatars.data.items)
+      .filter((avatar) => !String(avatar.id).startsWith('10000005') && !String(avatar.id).startsWith('10000007'))
+      .map((avatar) => ({ n: avatar.name, i: ui(avatar.icon), r: avatar.rank }))
+      .concat([{ n: 'Traveler', i: ui('UI_AvatarIcon_PlayerGirl'), r: 5 }])),
+    weapons: byName(Object.values(weapons.data.items).filter((weapon) => weapon.rank >= 3).map((weapon) => ({ n: weapon.name, i: ui(weapon.icon), r: weapon.rank }))),
+    sets: byName(Object.values(relics.data.items).filter((set) => Math.max(...set.levelList) >= 4).map((set) => ({ n: set.name, i: ui(set.icon), r: Math.max(...set.levelList) }))),
+  }
+}
+
+const PATHS: Record<string, string> = {
+  Warrior: 'Destruction', Rogue: 'The Hunt', Mage: 'Erudition', Shaman: 'Harmony', Warlock: 'Nihility',
+  Knight: 'Preservation', Priest: 'Abundance', Memory: 'Remembrance', Elation: 'Elation',
+}
+
+async function hsr(): Promise<Catalog> {
+  const base = 'https://cdn.jsdelivr.net/gh/Mar-7th/StarRailRes@master'
+  const [characters, cones, relics] = await Promise.all([
+    get<Record<string, { id: string; name: string; rarity: number; path: string }>>(`${base}/index_min/en/characters.json`),
+    get<Record<string, { id: string; name: string; rarity: number }>>(`${base}/index_min/en/light_cones.json`),
+    get<Record<string, { id: string; name: string }>>(`${base}/index_min/en/relic_sets.json`),
+  ])
+  const units = Object.values(characters).map((character) => {
+    // The Trailblazer appears once per path; name each one.
+    const name = character.name === '{NICKNAME}' ? `Trailblazer (${PATHS[character.path] ?? character.path})` : character.name
+    return { n: name, i: `${base}/icon/character/${character.id}.png`, r: character.rarity }
+  })
+  return {
+    units: byName(units),
+    weapons: byName(Object.values(cones).filter((cone) => cone.rarity >= 3).map((cone) => ({ n: cone.name, i: `${base}/icon/light_cone/${cone.id}.png`, r: cone.rarity }))),
+    sets: byName(Object.values(relics).map((set) => ({ n: set.name, i: `${base}/icon/relic/${set.id}.png` }))),
+  }
+}
+
+async function zzz(): Promise<Catalog> {
+  const base = 'https://raw.githubusercontent.com/EnkaNetwork/API-docs/master/store/zzz'
+  const [avatars, weapons, equipment, locs] = await Promise.all([
+    get<Record<string, { Name: string; Rarity: number; CircleIcon: string }>>(`${base}/avatars.json`),
+    get<Record<string, { ItemName: string; Rarity: number; ImagePath: string }>>(`${base}/weapons.json`),
+    get<{ Suits: Record<string, { Icon: string; Name: string }> }>(`${base}/equipments.json`),
+    get<{ en: Record<string, string> }>(`${base}/locs.json`),
+  ])
+  const name = (key: string) => locs.en[key] ?? ''
+  const img = (path: string) => `https://enka.network${path}`
+  return {
+    units: byName(Object.values(avatars).map((avatar) => ({ n: name(avatar.Name), i: img(avatar.CircleIcon), r: avatar.Rarity === 4 ? 5 : 4 }))),
+    weapons: byName(Object.values(weapons).filter((weapon) => weapon.Rarity >= 3).map((weapon) => ({ n: name(weapon.ItemName), i: img(weapon.ImagePath), r: weapon.Rarity + 1 }))),
+    sets: byName(Object.values(equipment.Suits).map((suit) => ({ n: name(suit.Name), i: img(suit.Icon) }))),
+  }
+}
+
+async function wuwa(): Promise<Catalog> {
+  const base = 'https://api-v2.encore.moe/api/en'
+  const [roles, weapons, echoes] = await Promise.all([
+    get<{ roleList: { Name: string; QualityId: number; RoleHeadIcon: string }[] }>(`${base}/character`),
+    get<{ weapons: { Name: string; QualityId: number; Icon: string }[] }>(`${base}/weapon`),
+    get<{ Echo: { FetterGroups?: { Name: string; Icon: string }[] }[] }>(`${base}/echo`),
+  ])
+  const sets: Entry[] = []
+  for (const echo of echoes.Echo) for (const group of echo.FetterGroups ?? []) sets.push({ n: group.Name, i: group.Icon })
+  return {
+    units: byName(roles.roleList.map((role) => ({ n: role.Name, i: role.RoleHeadIcon, r: role.QualityId }))),
+    weapons: byName(weapons.weapons.filter((weapon) => weapon.QualityId >= 3).map((weapon) => ({ n: weapon.Name, i: weapon.Icon, r: weapon.QualityId }))),
+    sets: byName(sets),
+  }
+}
+
+/** Other games: every unit that headlined a banner, with its banner icon. */
+function fromSnapshot(game: string): Catalog {
+  const file = `src/data/snapshots/${game}.json`
+  if (!existsSync(file)) return { units: [], weapons: [], sets: [] }
+  const banners = JSON.parse(readFileSync(file, 'utf8')) as { name: string; imageUrl: string; portrait?: string; featured?: string[]; category?: string }[]
+  const units: Entry[] = []
+  for (const banner of banners) {
+    if (banner.category === 'weapon') continue
+    const names = banner.featured?.length === 1 ? banner.featured : banner.featured?.length ? [] : [banner.name]
+    for (const name of names) if (banner.imageUrl) units.push({ n: name, i: banner.imageUrl })
+  }
+  return { units: byName(units), weapons: [], sets: [] }
+}
+
+const builders: Record<string, () => Promise<Catalog>> = { genshin, hsr, zzz, wuwa }
+
+mkdirSync(OUT, { recursive: true })
+const games = readdirSync('src/data/snapshots').map((file) => file.replace('.json', ''))
+for (const game of games) {
+  const path = `${OUT}/${game}.json`
+  try {
+    const catalog = builders[game] ? await builders[game]() : fromSnapshot(game)
+    if (catalog.units.length === 0) throw new Error('no units')
+    // Keep known units from banners that the database does not list yet (brand-new characters).
+    if (builders[game]) {
+      const known = new Set(catalog.units.map((unit) => unit.n.toLowerCase()))
+      for (const unit of fromSnapshot(game).units) if (!known.has(unit.n.toLowerCase())) catalog.units.push(unit)
+    }
+    const json = JSON.stringify(catalog)
+    if (!existsSync(path) || readFileSync(path, 'utf8') !== json) writeFileSync(path, json)
+    console.log(`${game.padEnd(10)} units ${catalog.units.length}, weapons ${catalog.weapons.length}, sets ${catalog.sets.length}`)
+  } catch (error) {
+    console.log(`${game.padEnd(10)} kept old catalog (${(error as Error).message})`)
+  }
+}

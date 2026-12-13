@@ -109,6 +109,13 @@ export function ensureSchema(): Promise<void> {
       edited_at timestamptz
     )`
     await db`CREATE INDEX IF NOT EXISTS forum_posts_thread ON forum_posts (thread_id, created_at)`
+    await db`CREATE TABLE IF NOT EXISTS uploads (
+      id serial PRIMARY KEY,
+      user_id int NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      url text NOT NULL,
+      bytes int NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now()
+    )`
     await db`CREATE TABLE IF NOT EXISTS reports (
       id serial PRIMARY KEY,
       user_id int NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -161,9 +168,9 @@ export function handler(fn: (request: Request) => Promise<Response>) {
   }
 }
 
-export async function readBody(request: Request): Promise<Record<string, unknown>> {
+export async function readBody(request: Request, limit = 20_000): Promise<Record<string, unknown>> {
   const text = await request.text()
-  if (text.length > 20_000) throw new HttpError(413, 'Request too large.')
+  if (text.length > limit) throw new HttpError(413, 'Request too large.')
   try {
     const body = JSON.parse(text) as unknown
     if (body && typeof body === 'object' && !Array.isArray(body)) return body as Record<string, unknown>

@@ -1351,9 +1351,9 @@ function App() {
   return (
     <main className="app" data-game={selectedPresetId} style={themeStyle}>
       <header className="topbar">
-        <a className="logo" href="/" aria-label="Pity Simulator home">
+        <a className="logo" href="/" aria-label="Gacha Hub home">
           <PityLogo />
-          <span className="wordmark">pity<b>sim</b></span>
+          <span className="wordmark">gacha<b>hub</b></span>
         </a>
         <SiteNav active="sim" />
         <div className="top-actions">

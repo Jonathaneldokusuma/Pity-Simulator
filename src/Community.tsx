@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { CSSProperties, FormEvent, ReactNode } from 'react'
 import {
-  ArrowBigDown, ArrowBigUp, ArrowLeft, Flag, Lock, MessageSquare, Pencil, Pin, Plus, Search, Star, Trash2, EyeOff, Eye,
+  ArrowBigDown, ArrowBigUp, ArrowLeft, ExternalLink, Flag, Lock, MessageSquare, Pencil, Pin, Plus, Search, Star, Trash2, EyeOff, Eye,
 } from 'lucide-react'
 import { AccountButton, AuthModal, Modal } from './account'
 import { api, useAuth } from './session'
 import SiteNav from './SiteNav'
 import PityLogo from './PityLogo'
-import { GAMES, gameById, unitNames } from './games'
+import { GAMES, gameById } from './games'
+import { useCatalog } from './catalog'
+import type { CatalogEntry } from './catalog'
+import { EntryIcon, Picker } from './Picker'
+import RichText from './RichText'
+import Composer from './Composer'
 import type { GameInfo, Route } from './games'
 import type { LiveGame } from './liveBanners'
 
@@ -15,7 +20,8 @@ import type { LiveGame } from './liveBanners'
 
 const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
 function ago(value: string) {
-  const seconds = (Date.parse(value) - Date.now()) / 1000
+  const seconds = Math.min(0, (Date.parse(value) - Date.now()) / 1000)
+  if (seconds > -45) return 'just now'
   const steps: [number, Intl.RelativeTimeFormatUnit][] = [[60, 'second'], [60, 'minute'], [24, 'hour'], [30, 'day'], [12, 'month'], [Infinity, 'year']]
   let amount = seconds
   for (const [size, unit] of steps) {
@@ -63,9 +69,9 @@ export default function Community({ route }: { route: Route }) {
   return (
     <main className="community" style={{ '--glow': game?.accent ?? '#8ab4ff' } as CSSProperties}>
       <header className="topbar">
-        <a className="logo" href="#" aria-label="Pity Simulator home">
+        <a className="logo" href="#" aria-label="Gacha Hub home">
           <PityLogo />
-          <span className="wordmark">pity<b>sim</b></span>
+          <span className="wordmark">gacha<b>hub</b></span>
         </a>
         <SiteNav active={section as 'builds' | 'teams' | 'forum'} />
         <div className="top-actions"><AccountButton onLogin={() => setLoginOpen(true)} /></div>
@@ -167,23 +173,30 @@ function GuideList({ kind, game }: { kind: 'build' | 'team'; game: LiveGame }) {
 }
 
 function GuideCard({ guide }: { guide: Guide }) {
+  const catalog = useCatalog(guide.game)
   return (
-    <a className={`guide-card ${guide.featured ? 'featured' : ''}`} href={`#guide/${guide.id}`}>
+    <a className={`guide-card ${guide.featured ? 'featured' : ''} kind-${guide.kind}`} href={`#guide/${guide.id}`}>
       <div className="guide-card-top">
         {guide.featured && <span className="tag feat"><Star size={11} aria-hidden="true" /> Featured</span>}
         <span className="score" aria-label={`Score ${guide.score}`}>▲ {guide.score}</span>
       </div>
       {guide.kind === 'build' ? (
-        <>
-          <strong className="guide-unit">{guide.character}</strong>
-          <span className="guide-title">{guide.title}</span>
-        </>
+        <div className="build-card-body">
+          <EntryIcon list={catalog.units} name={guide.character} className="lg" />
+          <div>
+            <strong className="guide-unit">{guide.character}</strong>
+            <span className="guide-title">{guide.title}</span>
+          </div>
+        </div>
       ) : (
         <>
           <span className="guide-title strong">{guide.title}</span>
-          <div className="team-chips">
+          <div className="team-faces">
             {guide.members.map((member, index) => (
-              <span key={index} className="chip">{member.name}{member.role && <small>{member.role}</small>}</span>
+              <span key={index} className="face" title={member.role ? `${member.name} · ${member.role}` : member.name}>
+                <EntryIcon list={catalog.units} name={member.name} />
+                <small>{member.name}</small>
+              </span>
             ))}
           </div>
         </>
@@ -193,12 +206,19 @@ function GuideCard({ guide }: { guide: Guide }) {
   )
 }
 
+/** Opens a web search limited to Game8 for this unit's guide. */
+function game8Link(gameName: string, subject: string, kind: 'build' | 'team') {
+  const query = `site:game8.co ${gameName} ${subject} ${kind === 'build' ? 'build' : 'best team'}`
+  return `https://www.google.com/search?q=${encodeURIComponent(query)}`
+}
+
 function GuideView({ id }: { id: number }) {
   const { data, error, reload } = useLoad<{ guide: Guide }>(`/api/guides?id=${id}`)
   const { user, need, modal } = useNeedLogin()
   const [editing, setEditing] = useState(false)
   const [reporting, setReporting] = useState(false)
   const [score, setScore] = useState<{ score: number; mine: number } | null>(null)
+  const catalog = useCatalog(data?.guide.game ?? '')
 
   if (error) return <section className="cpage"><BackLink href="#builds" label="Builds" /><p className="form-error">{error}</p></section>
   if (!data) return <section className="cpage"><p className="cempty">Loading…</p></section>
@@ -208,6 +228,7 @@ function GuideView({ id }: { id: number }) {
   const mine = user && user.id === guide.user_id
   const current = score ?? { score: guide.score, mine: guide.my_vote ?? 0 }
   const listHref = `#${guide.kind === 'build' ? 'builds' : 'teams'}/${guide.game}`
+  const subject = guide.kind === 'build' ? guide.character : guide.members[guide.members.length - 1]?.name ?? guide.title
 
   const vote = (value: number) => need('Log in to vote.', () => {
     const next = current.mine === value ? 0 : value
@@ -225,6 +246,7 @@ function GuideView({ id }: { id: number }) {
           <strong>{current.score}</strong>
           <button type="button" className={current.mine === -1 ? 'on down' : ''} onClick={() => vote(-1)} aria-label="Downvote"><ArrowBigDown size={24} /></button>
         </div>
+        {guide.kind === 'build' && <EntryIcon list={catalog.units} name={guide.character} className="hero" />}
         <div>
           <p className="eyebrow">{info.name} · {guide.kind === 'build' ? `${info.unit} build` : 'Team comp'}{guide.featured ? ' · Featured' : ''}{guide.hidden ? ' · Hidden' : ''}</p>
           <h1>{guide.kind === 'build' ? guide.character : guide.title}</h1>
@@ -235,8 +257,8 @@ function GuideView({ id }: { id: number }) {
 
       {guide.kind === 'build' ? (
         <div className="build-sheet">
-          <InfoBlock title={info.weapon} items={guide.data.weapons} ordered />
-          <InfoBlock title={info.sets} items={guide.data.sets} ordered />
+          <ItemBlock title={info.weapon} items={guide.data.weapons} list={catalog.weapons} />
+          <ItemBlock title={info.sets} items={guide.data.sets} list={catalog.sets} />
           <InfoBlock title="Main stats" text={guide.data.mainStats} />
           <InfoBlock title="Substats" text={guide.data.substats} />
           <InfoBlock title="Skill priority" text={guide.data.skills} />
@@ -246,9 +268,12 @@ function GuideView({ id }: { id: number }) {
           <div className="team-row">
             {guide.members.map((member, index) => (
               <div key={index} className="team-slot">
-                <span className="slot-no">{index + 1}</span>
-                <strong>{member.name}</strong>
-                {member.role && <small>{member.role}</small>}
+                <EntryIcon list={catalog.units} name={member.name} className="portrait" />
+                <div className="team-slot-text">
+                  <span className="slot-no">{index + 1}</span>
+                  <strong>{member.name}</strong>
+                  {member.role && <small>{member.role}</small>}
+                </div>
               </div>
             ))}
           </div>
@@ -258,11 +283,12 @@ function GuideView({ id }: { id: number }) {
       {guide.body && (
         <section className="guide-notes">
           <h2>{guide.kind === 'build' ? 'Notes' : 'How to play it'}</h2>
-          <p className="plain">{guide.body}</p>
+          <RichText text={guide.body} />
         </section>
       )}
 
       <div className="row-actions">
+        <a className="btn ghost" href={game8Link(info.name, subject, guide.kind)} target="_blank" rel="noopener noreferrer"><ExternalLink size={15} aria-hidden="true" /> Game8 guide</a>
         {(mine || staff) && <button className="btn ghost" type="button" onClick={() => setEditing(true)}><Pencil size={15} aria-hidden="true" /> Edit</button>}
         {(mine || staff) && (
           <button className="btn danger" type="button" onClick={() => {
@@ -281,12 +307,30 @@ function GuideView({ id }: { id: number }) {
   )
 }
 
-function InfoBlock({ title, items, text, ordered }: { title: string; items?: string[]; text?: string; ordered?: boolean }) {
-  if (!items?.length && !text) return null
+function ItemBlock({ title, items, list }: { title: string; items?: string[]; list: CatalogEntry[] }) {
+  if (!items?.length) return null
   return (
     <section className="info-block">
       <h2>{title}</h2>
-      {items?.length ? (ordered ? <ol>{items.map((item, index) => <li key={index}>{item}</li>)}</ol> : <ul>{items.map((item, index) => <li key={index}>{item}</li>)}</ul>) : <p className="plain">{text}</p>}
+      <ol className="item-list">
+        {items.map((item, index) => (
+          <li key={index}>
+            <span className="rank">{index + 1}</span>
+            <EntryIcon list={list} name={item} />
+            <span>{item}</span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  )
+}
+
+function InfoBlock({ title, text }: { title: string; text?: string }) {
+  if (!text) return null
+  return (
+    <section className="info-block">
+      <h2>{title}</h2>
+      <p className="plain">{text}</p>
     </section>
   )
 }
@@ -297,17 +341,17 @@ function BackLink({ href, label }: { href: string; label: string }) {
 
 function GuideEditor({ kind, game, guide, onClose, onSaved }: { kind: 'build' | 'team'; game: LiveGame; guide?: Guide; onClose: () => void; onSaved: (id: number) => void }) {
   const info = gameById(game) as GameInfo
-  const [names, setNames] = useState<string[]>([])
-  useEffect(() => { void unitNames(game).then(setNames) }, [game])
+  const catalog = useCatalog(game)
   const [title, setTitle] = useState(guide?.title ?? '')
-  const [character, setCharacter] = useState(guide?.character ?? '')
+  const [character, setCharacter] = useState<string[]>(guide?.character ? [guide.character] : [])
   const [role, setRole] = useState(guide?.data.role ?? '')
-  const [weapons, setWeapons] = useState((guide?.data.weapons ?? []).join('\n'))
-  const [sets, setSets] = useState((guide?.data.sets ?? []).join('\n'))
+  const [weapons, setWeapons] = useState<string[]>(guide?.data.weapons ?? [])
+  const [sets, setSets] = useState<string[]>(guide?.data.sets ?? [])
   const [mainStats, setMainStats] = useState(guide?.data.mainStats ?? '')
   const [substats, setSubstats] = useState(guide?.data.substats ?? '')
   const [skills, setSkills] = useState(guide?.data.skills ?? '')
   const [members, setMembers] = useState<Member[]>(guide?.members.length ? guide.members : [{ name: '', role: '' }, { name: '', role: '' }, { name: '', role: '' }, { name: '', role: '' }])
+  const [slot, setSlot] = useState<number | null>(null)
   const [alternatives, setAlternatives] = useState(guide?.data.alternatives ?? '')
   const [body, setBody] = useState(guide?.body ?? '')
   const [error, setError] = useState('')
@@ -315,11 +359,15 @@ function GuideEditor({ kind, game, guide, onClose, onSaved }: { kind: 'build' | 
 
   async function submit(event: FormEvent) {
     event.preventDefault()
+    if (kind === 'build' && !character[0]) {
+      setError(`Pick a ${info.unit.toLowerCase()}.`)
+      return
+    }
     setBusy(true)
     setError('')
     try {
       const payload = kind === 'build'
-        ? { title, character, body, data: { role, weapons, sets, mainStats, substats, skills } }
+        ? { title, character: character[0], body, data: { role, weapons, sets, mainStats, substats, skills } }
         : { title, body, members: members.filter((member) => member.name.trim()), data: { alternatives } }
       const result = await api<{ id: number }>('/api/guides', guide ? { action: 'update', id: guide.id, ...payload } : { action: 'create', kind, game, ...payload })
       onSaved(result.id)
@@ -333,39 +381,53 @@ function GuideEditor({ kind, game, guide, onClose, onSaved }: { kind: 'build' | 
 
   return (
     <Modal title={`${guide ? 'Edit' : kind === 'build' ? 'Write a' : 'Share a'} ${info.short} ${kind === 'build' ? 'build' : 'team'}`} onClose={onClose} wide>
-      <datalist id="unit-names">{names.map((name) => <option key={name} value={name} />)}</datalist>
       <form className="form" onSubmit={submit}>
         {kind === 'build' ? (
-          <div className="banner-fields">
-            <label>{info.unit}<input list="unit-names" value={character} onChange={(event) => setCharacter(event.target.value)} required maxLength={60} /></label>
-            <label>Role<input value={role} onChange={(event) => setRole(event.target.value)} maxLength={40} placeholder="Main DPS, Support, Healer…" /></label>
-            <label className="span-2">Title<input value={title} onChange={(event) => setTitle(event.target.value)} required minLength={3} maxLength={100} placeholder="e.g. Hypercarry crit build" /></label>
-            <label>{info.weapon} (best first, one per line)<textarea rows={4} value={weapons} onChange={(event) => setWeapons(event.target.value)} /></label>
-            <label>{info.sets} (best first, one per line)<textarea rows={4} value={sets} onChange={(event) => setSets(event.target.value)} /></label>
-            <label>Main stats<input value={mainStats} onChange={(event) => setMainStats(event.target.value)} maxLength={300} placeholder="Body: Crit DMG · Feet: SPD…" /></label>
-            <label>Substats<input value={substats} onChange={(event) => setSubstats(event.target.value)} maxLength={300} placeholder="Crit Rate = Crit DMG > ATK%" /></label>
-            <label className="span-2">Skill priority<input value={skills} onChange={(event) => setSkills(event.target.value)} maxLength={300} placeholder="Ultimate > Skill > Talent > Basic" /></label>
-          </div>
+          <>
+            <Picker label={info.unit} list={catalog.units} value={character} onChange={setCharacter} />
+            <div className="banner-fields">
+              <label>Title<input value={title} onChange={(event) => setTitle(event.target.value)} required minLength={3} maxLength={100} placeholder="e.g. Hypercarry crit build" /></label>
+              <label>Role<input value={role} onChange={(event) => setRole(event.target.value)} maxLength={40} placeholder="Main DPS, Support, Healer…" /></label>
+            </div>
+            <Picker label={info.weapon} list={catalog.weapons} value={weapons} onChange={setWeapons} max={8} />
+            <Picker label={info.sets} list={catalog.sets} value={sets} onChange={setSets} max={8} />
+            <div className="banner-fields">
+              <label>Main stats<input value={mainStats} onChange={(event) => setMainStats(event.target.value)} maxLength={300} placeholder="Body: Crit DMG · Feet: SPD…" /></label>
+              <label>Substats<input value={substats} onChange={(event) => setSubstats(event.target.value)} maxLength={300} placeholder="Crit Rate = Crit DMG > ATK%" /></label>
+              <label className="span-2">Skill priority<input value={skills} onChange={(event) => setSkills(event.target.value)} maxLength={300} placeholder="Ultimate > Skill > Talent > Basic" /></label>
+            </div>
+          </>
         ) : (
           <>
             <label>Team name<input value={title} onChange={(event) => setTitle(event.target.value)} required minLength={3} maxLength={100} placeholder="e.g. Mono Quantum hypercarry" /></label>
-            <div className="member-grid">
+            <div className="slot-editor">
               {members.map((member, index) => (
-                <div key={index} className="member-row">
-                  <span className="slot-no">{index + 1}</span>
-                  <input list="unit-names" aria-label={`Member ${index + 1}`} placeholder={info.unit} value={member.name} onChange={(event) => setMember(index, { name: event.target.value })} maxLength={60} />
+                <div key={index} className={`slot-card ${slot === index ? 'active' : ''}`}>
+                  <button type="button" className="slot-face" onClick={() => setSlot(slot === index ? null : index)} aria-label={member.name ? `Change member ${index + 1}: ${member.name}` : `Pick member ${index + 1}`}>
+                    {member.name ? <EntryIcon list={catalog.units} name={member.name} className="portrait" /> : <Plus size={22} aria-hidden="true" />}
+                    <span>{member.name || `Member ${index + 1}`}</span>
+                  </button>
                   <input aria-label={`Member ${index + 1} role`} placeholder="Role" value={member.role} onChange={(event) => setMember(index, { role: event.target.value })} maxLength={40} />
-                  {members.length > 2 && <button className="icon-btn" type="button" aria-label="Remove member" onClick={() => setMembers(members.filter((_, at) => at !== index))}><Trash2 size={15} /></button>}
+                  {members.length > 2 && <button className="mini remove" type="button" aria-label={`Remove member ${index + 1}`} onClick={() => { setMembers(members.filter((_, at) => at !== index)); setSlot(null) }}><Trash2 size={14} /></button>}
                 </div>
               ))}
+              {members.length < 6 && (
+                <button type="button" className="slot-card add" onClick={() => { setMembers([...members, { name: '', role: '' }]); setSlot(members.length) }}><Plus size={20} aria-hidden="true" /> Add</button>
+              )}
             </div>
-            {members.length < 6 && <button className="link small" type="button" onClick={() => setMembers([...members, { name: '', role: '' }])}>+ Add a member</button>}
+            {slot !== null && members[slot] && (
+              <Picker
+                key={slot}
+                label={`Member ${slot + 1}`}
+                list={catalog.units}
+                value={members[slot].name ? [members[slot].name] : []}
+                onChange={(value) => { setMember(slot, { name: value[0] ?? '' }); if (value[0]) setSlot(null) }}
+              />
+            )}
             <label>Swaps and alternatives<input value={alternatives} onChange={(event) => setAlternatives(event.target.value)} maxLength={600} placeholder="No Sparkle? Use Tingyun." /></label>
           </>
         )}
-        <label>{kind === 'build' ? 'Notes' : 'Rotation and how to play it'}
-          <textarea rows={6} value={body} onChange={(event) => setBody(event.target.value)} maxLength={8000} />
-        </label>
+        <Composer label={kind === 'build' ? 'Notes' : 'Rotation and how to play it'} value={body} onChange={setBody} maxLength={8000} />
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="form-actions"><button className="btn primary" type="submit" disabled={busy}>{busy ? 'Saving…' : guide ? 'Save changes' : 'Publish'}</button></div>
       </form>
@@ -486,7 +548,7 @@ function NewThread({ board, onClose }: { board: string; onClose: () => void }) {
     <Modal title={`New thread in ${boardName(board)}`} onClose={onClose} wide>
       <form className="form" onSubmit={submit}>
         <label>Title<input value={title} onChange={(event) => setTitle(event.target.value)} required minLength={3} maxLength={120} autoFocus /></label>
-        <label>Post<textarea rows={8} value={body} onChange={(event) => setBody(event.target.value)} required maxLength={10000} /></label>
+        <Composer label="Post" value={body} onChange={setBody} rows={8} required />
         {error && <p className="form-error">{error}</p>}
         <div className="form-actions"><button className="btn primary" type="submit" disabled={busy}>{busy ? 'Posting…' : 'Post thread'}</button></div>
       </form>
@@ -535,7 +597,7 @@ function ThreadView({ id }: { id: number }) {
       </header>
       <div className="post first">
         <div className="post-head"><strong>{thread.username}</strong><span>{ago(thread.created_at)}</span></div>
-        <p className="plain">{thread.body}</p>
+        <RichText text={thread.body ?? ''} />
         <div className="post-actions">
           {user?.id !== thread.user_id && <button className="link small" type="button" onClick={() => need('Log in to report.', () => setReporting({ type: 'thread', id: thread.id }))}><Flag size={13} aria-hidden="true" /> Report</button>}
           {(user?.id === thread.user_id || staff) && (
@@ -559,10 +621,10 @@ function ThreadView({ id }: { id: number }) {
               event.preventDefault()
               void api('/api/forum', { action: 'edit-post', postId: post.id, body: editingPost.body }).then(() => { setEditingPost(null); reload() }).catch((caught: Error) => alert(caught.message))
             }}>
-              <textarea rows={4} value={editingPost.body} onChange={(event) => setEditingPost({ id: post.id, body: event.target.value })} maxLength={10000} />
+              <Composer label="Edit reply" value={editingPost.body} onChange={(value) => setEditingPost({ id: post.id, body: value })} rows={4} />
               <div className="form-actions"><button className="btn ghost" type="button" onClick={() => setEditingPost(null)}>Cancel</button><button className="btn primary" type="submit">Save</button></div>
             </form>
-          ) : <p className="plain">{post.body}</p>}
+          ) : <RichText text={post.body} />}
           <div className="post-actions">
             {user?.id === post.user_id && <button className="link small" type="button" onClick={() => setEditingPost({ id: post.id, body: post.body })}><Pencil size={13} aria-hidden="true" /> Edit</button>}
             {(user?.id === post.user_id || staff) && <button className="link small" type="button" onClick={() => { if (confirm('Delete this reply?')) void api('/api/forum', { action: 'delete-post', postId: post.id }).then(reload) }}><Trash2 size={13} aria-hidden="true" /> Delete</button>}
@@ -582,7 +644,7 @@ function ThreadView({ id }: { id: number }) {
         <p className="cempty"><Lock size={14} aria-hidden="true" /> This thread is locked.</p>
       ) : user ? (
         <form className="form reply-box" onSubmit={sendReply}>
-          <label>Reply<textarea rows={4} value={reply} onChange={(event) => setReply(event.target.value)} required maxLength={10000} /></label>
+          <Composer label="Reply" value={reply} onChange={setReply} rows={4} required />
           {replyError && <p className="form-error">{replyError}</p>}
           <div className="form-actions"><button className="btn primary" type="submit" disabled={busy}>{busy ? 'Posting…' : 'Post reply'}</button></div>
         </form>

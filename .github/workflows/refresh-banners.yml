@@ -20,6 +20,7 @@ jobs:
         with:
           node-version: 24
       - run: npm run banners:snapshot
+      - run: npm run catalog
       - name: Commit if banners changed
         run: |
           git config user.name "github-actions[bot]"

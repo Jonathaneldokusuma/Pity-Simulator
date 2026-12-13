@@ -8,10 +8,12 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "banners:snapshot": "node --experimental-strip-types scripts/snapshot-banners.ts"
+    "banners:snapshot": "node --experimental-strip-types scripts/snapshot-banners.ts",
+    "catalog": "node --experimental-strip-types scripts/build-catalog.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",
+    "@vercel/blob": "^2.9.0",
     "lucide-react": "^1.17.0",
     "react": "^19.2.6",
     "react-dom": "^19.2.6"

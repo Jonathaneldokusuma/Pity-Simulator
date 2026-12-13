@@ -113,6 +113,7 @@ export type Route =
   | { page: 'guide'; id: number }
   | { page: 'forum'; board: string }
   | { page: 'thread'; id: number }
+  | { page: 'user'; name: string }
 
 /** Hash routes: #builds/hsr[/item], #sets/genshin, #weapons/zzz, #guide/12, #teams/zzz, #forum/general, #thread/7, #admin */
 export function parseRoute(hash: string): Route {
@@ -126,6 +127,7 @@ export function parseRoute(hash: string): Route {
     case 'teams': return { page: 'teams', game: gameById(game) ? game : 'genshin' }
     case 'guide': return Number(arg) > 0 ? { page: 'guide', id: Number(arg) } : { page: 'sim' }
     case 'forum': return { page: 'forum', board: arg && (arg === 'general' || gameById(arg)) ? arg : 'general' }
+    case 'user': return arg ? { page: 'user', name: decodeURIComponent(arg) } : { page: 'sim' }
     case 'thread': return Number(arg) > 0 ? { page: 'thread', id: Number(arg) } : { page: 'sim' }
     default: return { page: 'sim' }
   }

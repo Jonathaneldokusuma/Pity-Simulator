@@ -263,7 +263,6 @@ const wikiGames: Record<string, [string, string, string?]> = {
 const wikiRarity: Record<string, [string, number][]> = {
   nikke: [['SSR', 5], ['SR', 4], ['R', 3]],
   gf2: [['GFL2 Elite Dolls', 5], ['GFL2 Standard Dolls', 4]],
-  nte: [['S-Rank Items', 5], ['A-Rank Items', 4]],
 }
 
 async function fromWiki(game: string): Promise<Catalog> {
@@ -276,6 +275,11 @@ async function fromWiki(game: string): Promise<Catalog> {
     })
     .filter((unit) => !/^(characters?|playable characters)$/i.test(unit.n))
   const weapons = weaponCategory ? await wikiPages(host, weaponCategory) : []
+  // No rarity on the wiki: units that headlined a banner are top rarity, the rest the tier below.
+  if (!wikiRarity[game]) {
+    const headliners = new Set(fromSnapshot(game).units.map((unit) => unit.n.toLowerCase()))
+    for (const unit of units) unit.r = headliners.has(unit.n.toLowerCase()) ? 5 : 4
+  }
   return { units: byName(units), weapons: byName(weapons), sets: [] }
 }
 
@@ -310,6 +314,8 @@ for (const game of games) {
       const known = new Set(catalog.units.map((unit) => unit.n.toLowerCase()))
       for (const unit of fromSnapshot(game).units) if (!known.has(unit.n.toLowerCase())) catalog.units.push(unit)
     }
+    // Wikis without rarity: units added from banner headliners are top rarity.
+    if (wikiGames[game] && !wikiRarity[game]) for (const unit of catalog.units) unit.r ??= 5
     // iopwiki refuses requests from Vercel's servers: keep a copy of its pictures in public/img.
     for (const list of [catalog.units, catalog.weapons, catalog.sets, catalog.extras ?? []]) {
       for (const entry of list) {

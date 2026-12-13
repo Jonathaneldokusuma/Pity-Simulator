@@ -30,6 +30,13 @@ export function ensureSchema(): Promise<void> {
     )`
     // One account per name regardless of case ("GOD" and "god" are the same name).
     await db`CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower ON users (lower(username))`
+    // Profile customisation (all optional, shown as plain text).
+    await db`ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name text NOT NULL DEFAULT ''`
+    await db`ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar text NOT NULL DEFAULT ''`
+    await db`ALTER TABLE users ADD COLUMN IF NOT EXISTS cover text NOT NULL DEFAULT ''`
+    await db`ALTER TABLE users ADD COLUMN IF NOT EXISTS bio text NOT NULL DEFAULT ''`
+    await db`ALTER TABLE users ADD COLUMN IF NOT EXISTS accent text NOT NULL DEFAULT ''`
+    await db`ALTER TABLE users ADD COLUMN IF NOT EXISTS profile jsonb NOT NULL DEFAULT '{}'`
     await db`CREATE TABLE IF NOT EXISTS sessions (
       token_hash text PRIMARY KEY,
       user_id int NOT NULL REFERENCES users(id) ON DELETE CASCADE,

@@ -15,8 +15,13 @@ import RichText from './RichText'
 import Composer from './Composer'
 import type { BuildText, GameInfo, Route } from './games'
 import type { LiveGame } from './liveBanners'
+import ProfilePage from './Profile'
 
 /* ---------- helpers ---------- */
+
+function UserLink({ name }: { name: string }) {
+  return <a className="user-link" href={`#user/${encodeURIComponent(name)}`} onClick={(event) => event.stopPropagation()}>{name}</a>
+}
 
 const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
 function ago(value: string) {
@@ -83,6 +88,7 @@ export default function Community({ route }: { route: Route }) {
       {route.page === 'guide' && <GuideView key={route.id} id={route.id} />}
       {route.page === 'forum' && <ForumBoard key={route.board} board={route.board} />}
       {route.page === 'thread' && <ThreadView key={route.id} id={route.id} />}
+      {route.page === 'user' && <ProfilePage key={route.name} name={route.name} />}
 
       <footer className="foot">Builds, teams and posts are written by players. Report anything wrong or rude with the flag button.</footer>
     </main>
@@ -204,7 +210,7 @@ function GuideCard({ guide }: { guide: Guide }) {
           </div>
         </>
       )}
-      <span className="guide-meta">by {guide.username} · {ago(guide.created_at)}</span>
+      <span className="guide-meta">by <UserLink name={guide.username} /> · {ago(guide.created_at)}</span>
     </a>
   )
 }
@@ -356,7 +362,7 @@ function GuideView({ id }: { id: number }) {
           <p className="eyebrow">{info.name} · {guide.kind === 'build' ? `${info.unit} build` : 'Team comp'}{guide.featured ? ' · Featured' : ''}{guide.hidden ? ' · Hidden' : ''}</p>
           <h1>{guide.kind === 'build' ? guide.character : guide.title}</h1>
           {guide.kind === 'build' && <p className="guide-subtitle">{guide.title}{guide.data.role ? ` · ${guide.data.role}` : ''}</p>}
-          <p className="guide-meta">by {guide.username} · {ago(guide.created_at)}{guide.updated_at !== guide.created_at ? ` · edited ${ago(guide.updated_at)}` : ''}</p>
+          <p className="guide-meta">by <UserLink name={guide.username} /> · {ago(guide.created_at)}{guide.updated_at !== guide.created_at ? ` · edited ${ago(guide.updated_at)}` : ''}</p>
         </div>
       </div>
 
@@ -628,7 +634,7 @@ function ForumBoard({ board }: { board: string }) {
                   {thread.locked && <Lock size={14} aria-label="Locked" />}
                   {thread.title}
                 </span>
-                <span className="thread-meta">by {thread.username} · {ago(thread.created_at)}</span>
+                <span className="thread-meta">by <UserLink name={thread.username} /> · {ago(thread.created_at)}</span>
                 <span className="thread-count"><MessageSquare size={14} aria-hidden="true" /> {thread.reply_count}</span>
                 <span className="thread-last">{ago(thread.last_post_at)}</span>
               </a>
@@ -716,7 +722,7 @@ function ThreadView({ id }: { id: number }) {
         {thread.hidden && <span className="tag soon">Hidden</span>}
       </header>
       <div className="post first">
-        <div className="post-head"><strong>{thread.username}</strong><span>{ago(thread.created_at)}</span></div>
+        <div className="post-head"><strong><UserLink name={thread.username} /></strong><span>{ago(thread.created_at)}</span></div>
         <RichText text={thread.body ?? ''} />
         <div className="post-actions">
           {user?.id !== thread.user_id && <button className="link small" type="button" onClick={() => need('Log in to report.', () => setReporting({ type: 'thread', id: thread.id }))}><Flag size={13} aria-hidden="true" /> Report</button>}
@@ -735,7 +741,7 @@ function ThreadView({ id }: { id: number }) {
 
       {posts.map((post) => (
         <div key={post.id} className={`post ${post.hidden ? 'is-hidden' : ''}`}>
-          <div className="post-head"><strong>{post.username}</strong><span>{ago(post.created_at)}{post.edited_at ? ' · edited' : ''}</span></div>
+          <div className="post-head"><strong><UserLink name={post.username} /></strong><span>{ago(post.created_at)}{post.edited_at ? ' · edited' : ''}</span></div>
           {editingPost?.id === post.id ? (
             <form className="form" onSubmit={(event) => {
               event.preventDefault()

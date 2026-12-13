@@ -38,14 +38,29 @@ export function AuthModal({ onClose, reason }: { onClose: () => void; reason?: s
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
+  const [confirm, setConfirm] = useState('')
+  // Same rules the server applies, shown live while typing.
+  const checks = [
+    ['3–20 letters, numbers or _ in the username', /^[A-Za-z0-9_]{3,20}$/.test(username)],
+    ['At least 10 characters', password.length >= 10],
+    ['Letters plus a number or symbol', /[A-Za-z]/.test(password) && /[^A-Za-z]/.test(password)],
+    ['Does not contain the username', !username || !password.toLowerCase().includes(username.toLowerCase())],
+    ['At least 6 different characters', new Set(password).size >= 6],
+    ['Both passwords match', password.length > 0 && password === confirm],
+  ] as const
+  const ready = mode === 'login' || checks.every(([, ok]) => ok)
+
   async function submit(event: FormEvent) {
     event.preventDefault()
+    if (!ready) { setError('Check the password rules below.'); return }
     setBusy(true)
     setError('')
     try {
       const payload = await api<{ user: User }>('/api/auth', { action: mode, username, password, setupCode: setupCode || undefined })
       setUser(payload.user)
       onClose()
+      // New players land on their profile to set it up.
+      if (mode === 'register') location.hash = `#user/${encodeURIComponent(payload.user.username)}`
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Something went wrong.')
     } finally {
@@ -65,7 +80,17 @@ export function AuthModal({ onClose, reason }: { onClose: () => void; reason?: s
           Password
           <input type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={password} onChange={(event) => setPassword(event.target.value)} required minLength={mode === 'register' ? 10 : 1} maxLength={200} />
         </label>
-        {mode === 'register' && <p className="field-hint">At least 10 characters, mixing letters with numbers or symbols.</p>}
+        {mode === 'register' && (
+          <>
+            <label>
+              Confirm password
+              <input type="password" autoComplete="new-password" value={confirm} onChange={(event) => setConfirm(event.target.value)} required maxLength={200} />
+            </label>
+            <ul className="pw-checks">
+              {checks.map(([label, ok]) => <li key={label} className={ok ? 'ok' : ''}>{ok ? '✓' : '•'} {label}</li>)}
+            </ul>
+          </>
+        )}
         {mode === 'register' && (showSetup ? (
           <label>
             Admin setup code
@@ -96,7 +121,7 @@ export function AccountButton({ onLogin }: { onLogin: () => void }) {
     return (
       <button className="btn ghost" type="button" onClick={onLogin}>
         <UserRound size={16} aria-hidden="true" />
-        <span>Log in</span>
+        <span>Log in / Sign up</span>
       </button>
     )
   }
@@ -108,9 +133,12 @@ export function AccountButton({ onLogin }: { onLogin: () => void }) {
           <span>Admin</span>
         </a>
       )}
-      <button className="btn ghost" type="button" onClick={() => void logout()} title={`Signed in as ${user.username}`}>
+      <a className="btn ghost account-chip" href={`#user/${encodeURIComponent(user.username)}`} title="Your profile">
+        {user.avatar ? <img src={user.avatar} alt="" /> : <UserRound size={16} aria-hidden="true" />}
+        <span>{user.displayName || user.username}</span>
+      </a>
+      <button className="icon-btn" type="button" onClick={() => void logout()} title="Log out" aria-label="Log out">
         <LogOut size={16} aria-hidden="true" />
-        <span>{user.username}</span>
       </button>
     </>
   )

@@ -1,6 +1,6 @@
 import { HttpError, sql } from './_db.js'
 
-export type User = { id: number; username: string; role: 'member' | 'moderator' | 'admin'; banned: boolean }
+export type User = { id: number; username: string; role: 'member' | 'moderator' | 'admin'; banned: boolean; avatar?: string; displayName?: string }
 
 const SESSION_COOKIE = 'pity_session'
 const SESSION_DAYS = 30
@@ -99,11 +99,11 @@ export async function currentUser(request: Request): Promise<User | null> {
   const token = sessionToken(request)
   if (!token) return null
   const rows = (await sql()`
-    SELECT u.id, u.username, u.role, u.banned FROM sessions s JOIN users u ON u.id = s.user_id
-    WHERE s.token_hash = ${await sha256(token)} AND s.expires_at > now()`) as { id: number; username: string; role: string; banned: boolean }[]
+    SELECT u.id, u.username, u.role, u.banned, u.avatar, u.display_name FROM sessions s JOIN users u ON u.id = s.user_id
+    WHERE s.token_hash = ${await sha256(token)} AND s.expires_at > now()`) as { id: number; username: string; role: string; banned: boolean; avatar: string; display_name: string }[]
   const row = rows[0]
   if (!row) return null
-  return { id: row.id, username: row.username, role: effectiveRole(row.username, row.role), banned: row.banned }
+  return { id: row.id, username: row.username, role: effectiveRole(row.username, row.role), banned: row.banned, avatar: row.avatar, displayName: row.display_name }
 }
 
 export async function requireUser(request: Request): Promise<User> {

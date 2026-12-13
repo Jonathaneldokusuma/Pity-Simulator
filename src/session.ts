@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { LiveBanner } from './liveBanners'
 
-export type User = { id: number; username: string; role: 'member' | 'moderator' | 'admin'; banned: boolean }
+export type User = { id: number; username: string; role: 'member' | 'moderator' | 'admin'; banned: boolean; avatar?: string; displayName?: string }
+
+/** Re-reads the signed-in user (after a profile change). */
+export function refreshUser() {
+  loading = null
+  return loadUser()
+}
 
 export class ApiError extends Error {}
 

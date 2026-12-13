@@ -25,7 +25,9 @@ export function Picker({ label, list, value, onChange, max = 1, placeholder }: {
 }) {
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(value.length === 0)
-  const results = searchEntries(list, query, 48)
+  const [star, setStar] = useState(0)
+  const stars = [...new Set(list.map((entry) => entry.r).filter((r): r is number => !!r))].sort((a, b) => b - a)
+  const results = searchEntries(star ? list.filter((entry) => entry.r === star) : list, query, 400)
   const full = value.length >= max
   const exact = query.trim() && list.some((entry) => entry.n.toLowerCase() === query.trim().toLowerCase())
 
@@ -80,6 +82,14 @@ export function Picker({ label, list, value, onChange, max = 1, placeholder }: {
               }}
             />
           </label>
+          {stars.length > 1 && (
+            <div className="picker-stars" role="group" aria-label="Filter by rarity">
+              <button type="button" className={star === 0 ? 'active' : ''} onClick={() => setStar(0)}>All</button>
+              {stars.map((r) => (
+                <button key={r} type="button" className={star === r ? 'active' : ''} onClick={() => setStar(r)}>{r}★</button>
+              ))}
+            </div>
+          )}
           {list.length > 0 && (
             <div className="picker-grid" role="listbox" aria-label={label}>
               {results.map((entry) => (

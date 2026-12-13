@@ -1,0 +1,109 @@
+import { neon } from '@neondatabase/serverless'
+
+type Sql = ReturnType<typeof neon>
+
+let client: Sql | null = null
+let schemaReady: Promise<void> | null = null
+
+export function sql(): Sql {
+  const url = process.env.DATABASE_URL ?? process.env.POSTGRES_URL
+  if (!url) throw new HttpError(503, 'Database is not configured yet.')
+  client ??= neon(url)
+  return client
+}
+
+/** Creates the tables on first use, once per cold start. */
+export function ensureSchema(): Promise<void> {
+  schemaReady ??= (async () => {
+    const db = sql()
+    await db`CREATE TABLE IF NOT EXISTS users (
+      id serial PRIMARY KEY,
+      username text UNIQUE NOT NULL,
+      pass_hash text NOT NULL,
+      salt text NOT NULL,
+      role text NOT NULL DEFAULT 'member',
+      banned boolean NOT NULL DEFAULT false,
+      created_at timestamptz NOT NULL DEFAULT now()
+    )`
+    await db`CREATE TABLE IF NOT EXISTS sessions (
+      token_hash text PRIMARY KEY,
+      user_id int NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires_at timestamptz NOT NULL
+    )`
+    await db`CREATE TABLE IF NOT EXISTS auth_failures (
+      key text NOT NULL,
+      at timestamptz NOT NULL DEFAULT now()
+    )`
+    await db`CREATE TABLE IF NOT EXISTS banner_edits (
+      id serial PRIMARY KEY,
+      user_id int NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      game text NOT NULL,
+      banner_id text,
+      action text NOT NULL,
+      data jsonb NOT NULL,
+      note text NOT NULL DEFAULT '',
+      status text NOT NULL DEFAULT 'pending',
+      reviewer_id int REFERENCES users(id) ON DELETE SET NULL,
+      review_note text NOT NULL DEFAULT '',
+      created_at timestamptz NOT NULL DEFAULT now(),
+      reviewed_at timestamptz
+    )`
+    await db`CREATE TABLE IF NOT EXISTS banner_overrides (
+      game text NOT NULL,
+      banner_id text NOT NULL,
+      data jsonb NOT NULL,
+      deleted boolean NOT NULL DEFAULT false,
+      edit_id int,
+      updated_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (game, banner_id)
+    )`
+  })().catch((error) => {
+    schemaReady = null
+    throw error
+  })
+  return schemaReady
+}
+
+export class HttpError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+export function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers },
+  })
+}
+
+/** Wraps a handler: JSON errors, and same-origin checks on writes (CSRF). */
+export function handler(fn: (request: Request) => Promise<Response>) {
+  return async (request: Request): Promise<Response> => {
+    try {
+      if (request.method !== 'GET') {
+        const origin = request.headers.get('origin')
+        if (origin && new URL(origin).host !== new URL(request.url).host) throw new HttpError(403, 'Cross-site request refused.')
+        if (!(request.headers.get('content-type') ?? '').includes('application/json')) throw new HttpError(415, 'Send JSON.')
+      }
+      await ensureSchema()
+      return await fn(request)
+    } catch (error) {
+      if (error instanceof HttpError) return json({ error: error.message }, error.status)
+      console.error(error)
+      return json({ error: 'Server error.' }, 500)
+    }
+  }
+}
+
+export async function readBody(request: Request): Promise<Record<string, unknown>> {
+  const text = await request.text()
+  if (text.length > 20_000) throw new HttpError(413, 'Request too large.')
+  try {
+    const body = JSON.parse(text) as unknown
+    if (body && typeof body === 'object' && !Array.isArray(body)) return body as Record<string, unknown>
+  } catch { /* fall through */ }
+  throw new HttpError(400, 'Invalid JSON.')
+}

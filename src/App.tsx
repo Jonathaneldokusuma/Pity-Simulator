@@ -13,13 +13,17 @@ import {
   Sparkles,
   Ticket,
   WandSparkles,
+  Pencil,
+  Plus,
 } from 'lucide-react'
 import './styles.css'
 import { sourcedCharacterBanners, sourcedWeaponBanners } from './genshinHistory'
 import { starRailCharacterRecords, starRailWeaponRecords } from './starRailHistory'
 import { starRailCharacterImages, starRailRewardImages } from './starRailAssets'
 import { wuwaCharacterRecords, wuwaWeaponRecords } from './wuwaHistory'
-import { coverFor, fetchLiveBanners, isUpcoming, loadSnapshot, presetToGame, splashUrl, versionLabel } from './liveBanners'
+import { coverFor, fetchLiveBanners, forgetOverrides, isUpcoming, loadSnapshot, presetToGame, splashUrl, versionLabel } from './liveBanners'
+import { AccountButton, AuthModal, BannerEditor } from './account'
+import { useAuth } from './session'
 import type { LiveBanner, LiveGame } from './liveBanners'
 
 type BannerRules = {
@@ -808,6 +812,25 @@ function App() {
   // Load the active game's bundled snapshot, then try the live feed on top of it.
   const requestedGames = useRef(new Set<LiveGame>())
   const userPickedBanner = useRef(false)
+  const { user } = useAuth()
+  const [authOpen, setAuthOpen] = useState<string | null>(null)
+  const [editorBanner, setEditorBanner] = useState<LiveBanner | 'new' | null>(null)
+
+  // After an admin edit, reload the game with the fresh overrides.
+  function reloadGame(game: LiveGame) {
+    forgetOverrides(game)
+    void fetchLiveBanners(game)
+      .catch(() => loadSnapshot(game))
+      .then((banners) => setLiveByGame((current) => ({ ...current, [game]: banners })))
+  }
+
+  function openEditor(target: LiveBanner | 'new') {
+    if (!user) {
+      setAuthOpen('Log in or create an account to add or edit banners.')
+      return
+    }
+    setEditorBanner(target)
+  }
   useEffect(() => {
     if (!activeGame || requestedGames.current.has(activeGame)) return
     requestedGames.current.add(activeGame)
@@ -1327,6 +1350,7 @@ function App() {
   const stageIcon = selectedChoice?.imageUrl || iconFor(activeRules.featuredPool[0] ?? '') || ''
   const stageSplash = selectedChoice?.art || selectedChoice?.portrait || (stageIcon ? splashUrl(stageIcon) : '')
   const rosterFeatured = activeRules.featuredPool.length > 0 ? activeRules.featuredPool : [activeRules.featuredName]
+  const selectedLiveBanner = activeGame ? liveByGame[activeGame]?.find((banner) => banner.id === selectedBannerId) : undefined
   const hasRateUpFour = activeRules.fourStarPool.length > 0
   const rosterFour = (hasRateUpFour ? activeRules.fourStarPool : activePreset?.fourStarPool ?? []).slice(0, 8)
   const rosterStandard = availablePool(activeRules.offBannerPool, activeRules.offBannerName).slice(0, 12)
@@ -1339,6 +1363,7 @@ function App() {
           <span className="wordmark">pity<b>sim</b></span>
         </a>
         <div className="top-actions">
+          <AccountButton onLogin={() => setAuthOpen('')} />
           <button className="btn ghost" type="button" onClick={copySummary}>
             <Copy size={16} aria-hidden="true" />
             <span>{copied ? 'Copied' : 'Copy stats'}</span>
@@ -1489,6 +1514,18 @@ function App() {
           <select id="banner-version" aria-label="Version" value={selectedBannerVersion} onChange={(event) => changeBannerVersion(event.target.value)}>
             {bannerVersions.map((version) => <option key={version} value={version}>{versionLabel(version)}</option>)}
           </select>
+          {activeGame && (
+            <div className="picker-edit">
+              {selectedLiveBanner && (
+                <button className="btn ghost" type="button" onClick={() => openEditor(selectedLiveBanner)} title="Fix this banner's details">
+                  <Pencil size={15} aria-hidden="true" /><span>Edit banner</span>
+                </button>
+              )}
+              <button className="btn ghost" type="button" onClick={() => openEditor('new')} title="Add a missing banner">
+                <Plus size={15} aria-hidden="true" /><span>Add banner</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {shownChoices.length > 0 ? (
@@ -1728,8 +1765,20 @@ function App() {
 
       <footer className="foot">
         Fan-made simulator. Not affiliated with any game publisher. Banner history from{' '}
-        <a href="https://bannerhistory.app" target="_blank" rel="noreferrer">bannerhistory.app</a>.
+        <a href="https://bannerhistory.app" target="_blank" rel="noreferrer">bannerhistory.app</a>
+        {' '}and community edits.
       </footer>
+
+      {authOpen !== null && <AuthModal reason={authOpen || undefined} onClose={() => setAuthOpen(null)} />}
+      {editorBanner && activeGame && (
+        <BannerEditor
+          game={activeGame}
+          gameName={activePreset?.game ?? activeGame}
+          banner={editorBanner === 'new' ? undefined : editorBanner}
+          onClose={() => setEditorBanner(null)}
+          onSaved={() => reloadGame(activeGame)}
+        />
+      )}
     </main>
   )
 }

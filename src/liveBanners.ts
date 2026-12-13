@@ -38,9 +38,47 @@ export const presetToGame: Record<string, LiveGame> = {
 // One JSON chunk per game, loaded only when that game is opened.
 const snapshotModules = import.meta.glob<LiveBanner[]>('./data/snapshots/*.json', { import: 'default' })
 
+type Override = { id: string; deleted: boolean; banner: LiveBanner | null }
+const overrideCache = new Map<LiveGame, Promise<Override[]>>()
+
+/** Approved community and admin changes for a game (empty when the database is offline). */
+export function fetchOverrides(game: LiveGame): Promise<Override[]> {
+  let pending = overrideCache.get(game)
+  if (!pending) {
+    pending = fetch(`/api/overrides?game=${game}`)
+      .then((response) => (response.ok ? response.json() : { overrides: [] }))
+      .then((payload: { overrides?: Override[] }) => payload.overrides ?? [])
+      .catch(() => [])
+    overrideCache.set(game, pending)
+  }
+  return pending
+}
+
+export function forgetOverrides(game?: LiveGame) {
+  if (game) overrideCache.delete(game)
+  else overrideCache.clear()
+}
+
+export async function applyOverrides(game: LiveGame, banners: LiveBanner[]): Promise<LiveBanner[]> {
+  const overrides = await fetchOverrides(game)
+  if (!overrides.length) return banners
+  const byId = new Map(overrides.map((override) => [override.id, override]))
+  const result = banners
+    .filter((banner) => !byId.get(banner.id)?.deleted)
+    .map((banner) => {
+      const override = byId.get(banner.id)
+      return override?.banner ? { ...banner, ...override.banner, id: banner.id } : banner
+    })
+  const known = new Set(banners.map((banner) => banner.id))
+  for (const override of overrides) {
+    if (!override.deleted && override.banner && !known.has(override.id)) result.push({ ...override.banner, id: override.id })
+  }
+  return result.sort((a, b) => parseStart(b.startAt) - parseStart(a.startAt))
+}
+
 export async function loadSnapshot(game: LiveGame): Promise<LiveBanner[]> {
   const load = snapshotModules[`./data/snapshots/${game}.json`]
-  return load ? load() : []
+  return applyOverrides(game, load ? await load() : [])
 }
 
 /** Fetches fresh banner history from the /api/banners serverless proxy. */
@@ -49,7 +87,7 @@ export async function fetchLiveBanners(game: LiveGame, signal?: AbortSignal): Pr
   if (!response.ok) throw new Error(`banners ${game}: ${response.status}`)
   const payload = (await response.json()) as { banners?: LiveBanner[] }
   if (!Array.isArray(payload.banners) || payload.banners.length === 0) throw new Error('empty payload')
-  return payload.banners
+  return applyOverrides(game, payload.banners)
 }
 
 function parseStart(startAt: string) {

@@ -1,6 +1,9 @@
 import { neon } from '@neondatabase/serverless'
+import type { NeonQueryFunction } from '@neondatabase/serverless'
 
-type Sql = ReturnType<typeof neon>
+// Rows come back as plain objects.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Sql = NeonQueryFunction<false, false> & ((strings: TemplateStringsArray, ...values: unknown[]) => Promise<Record<string, any>[]>)
 
 let client: Sql | null = null
 let schemaReady: Promise<void> | null = null
@@ -8,7 +11,7 @@ let schemaReady: Promise<void> | null = null
 export function sql(): Sql {
   const url = process.env.DATABASE_URL ?? process.env.POSTGRES_URL
   if (!url) throw new HttpError(503, 'Database is not configured yet.')
-  client ??= neon(url)
+  client ??= neon(url) as Sql
   return client
 }
 
@@ -58,6 +61,63 @@ export function ensureSchema(): Promise<void> {
       edit_id int,
       updated_at timestamptz NOT NULL DEFAULT now(),
       PRIMARY KEY (game, banner_id)
+    )`
+    await db`CREATE TABLE IF NOT EXISTS guides (
+      id serial PRIMARY KEY,
+      kind text NOT NULL,
+      game text NOT NULL,
+      user_id int NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title text NOT NULL,
+      character text NOT NULL DEFAULT '',
+      members jsonb NOT NULL DEFAULT '[]',
+      data jsonb NOT NULL DEFAULT '{}',
+      body text NOT NULL DEFAULT '',
+      score int NOT NULL DEFAULT 0,
+      featured boolean NOT NULL DEFAULT false,
+      hidden boolean NOT NULL DEFAULT false,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )`
+    await db`CREATE INDEX IF NOT EXISTS guides_game_kind ON guides (game, kind, hidden)`
+    await db`CREATE TABLE IF NOT EXISTS guide_votes (
+      guide_id int NOT NULL REFERENCES guides(id) ON DELETE CASCADE,
+      user_id int NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      value int NOT NULL,
+      PRIMARY KEY (guide_id, user_id)
+    )`
+    await db`CREATE TABLE IF NOT EXISTS forum_threads (
+      id serial PRIMARY KEY,
+      game text NOT NULL,
+      user_id int NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title text NOT NULL,
+      body text NOT NULL,
+      reply_count int NOT NULL DEFAULT 0,
+      pinned boolean NOT NULL DEFAULT false,
+      locked boolean NOT NULL DEFAULT false,
+      hidden boolean NOT NULL DEFAULT false,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      last_post_at timestamptz NOT NULL DEFAULT now()
+    )`
+    await db`CREATE INDEX IF NOT EXISTS forum_threads_game ON forum_threads (game, hidden, last_post_at DESC)`
+    await db`CREATE TABLE IF NOT EXISTS forum_posts (
+      id serial PRIMARY KEY,
+      thread_id int NOT NULL REFERENCES forum_threads(id) ON DELETE CASCADE,
+      user_id int NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      body text NOT NULL,
+      hidden boolean NOT NULL DEFAULT false,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      edited_at timestamptz
+    )`
+    await db`CREATE INDEX IF NOT EXISTS forum_posts_thread ON forum_posts (thread_id, created_at)`
+    await db`CREATE TABLE IF NOT EXISTS reports (
+      id serial PRIMARY KEY,
+      user_id int NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      target_type text NOT NULL,
+      target_id int NOT NULL,
+      reason text NOT NULL,
+      resolved boolean NOT NULL DEFAULT false,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      UNIQUE (user_id, target_type, target_id)
     )`
   })().catch((error) => {
     schemaReady = null

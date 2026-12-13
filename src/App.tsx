@@ -24,6 +24,8 @@ import { wuwaCharacterRecords, wuwaWeaponRecords } from './wuwaHistory'
 import { coverFor, fetchLiveBanners, forgetOverrides, isUpcoming, loadSnapshot, presetToGame, splashUrl, versionLabel } from './liveBanners'
 import { AccountButton, AuthModal, BannerEditor } from './account'
 import { useAuth } from './session'
+import PityLogo from './PityLogo'
+import SiteNav from './SiteNav'
 import type { LiveBanner, LiveGame } from './liveBanners'
 
 type BannerRules = {
@@ -742,15 +744,6 @@ function splitList(value: string) {
 }
 
 /** Pity gauge: a ring that fills toward hard pity, with a spark at the end. */
-function PityLogo() {
-  return (
-    <svg className="logo-mark" viewBox="0 0 40 40" aria-hidden="true">
-      <circle cx="20" cy="20" r="15" fill="none" stroke="currentColor" strokeOpacity="0.22" strokeWidth="5" />
-      <path d="M20 5a15 15 0 1 1-14.3 10.4" fill="none" stroke="var(--glow)" strokeWidth="5" strokeLinecap="round" />
-      <path d="M20 13l1.9 5.1L27 20l-5.1 1.9L20 27l-1.9-5.1L13 20l5.1-1.9z" fill="currentColor" />
-    </svg>
-  )
-}
 
 function resultId(pullNumber: number) {
   return `${pullNumber}-${Math.random().toString(36).slice(2)}`
@@ -1362,6 +1355,7 @@ function App() {
           <PityLogo />
           <span className="wordmark">pity<b>sim</b></span>
         </a>
+        <SiteNav active="sim" />
         <div className="top-actions">
           <AccountButton onLogin={() => setAuthOpen('')} />
           <button className="btn ghost" type="button" onClick={copySummary}>

@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import App from './App.tsx'
 import AdminPanel from './AdminPanel.tsx'
+import Community from './Community.tsx'
+import { parseRoute } from './games'
 
-/** Shows the admin panel at #admin, the simulator everywhere else. */
+/** Hash router: simulator by default, plus #admin, #builds, #teams, #forum pages. */
 export default function Root() {
   const [hash, setHash] = useState(location.hash)
   useEffect(() => {
@@ -10,5 +12,8 @@ export default function Root() {
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
-  return hash === '#admin' ? <AdminPanel /> : <App />
+  const route = parseRoute(hash)
+  if (route.page === 'admin') return <AdminPanel />
+  if (route.page === 'sim') return <App />
+  return <Community route={route} />
 }

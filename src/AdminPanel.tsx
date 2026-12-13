@@ -23,7 +23,7 @@ const date = (value: string | null) => (value ? new Date(value).toLocaleString()
 
 export default function AdminPanel() {
   const { user, loaded } = useAuth()
-  const [tab, setTab] = useState<'queue' | 'history' | 'users' | 'overrides'>('queue')
+  const [tab, setTab] = useState<'queue' | 'history' | 'users' | 'overrides' | 'reports'>('queue')
 
   if (!loaded) return <div className="admin"><p className="admin-empty">Loading…</p></div>
   if (!user) return <AuthModal reason="Log in with your admin account." onClose={() => { location.hash = '' }} />
@@ -43,13 +43,14 @@ export default function AdminPanel() {
         <span className="admin-who">{user.username} · {user.role}</span>
       </header>
       <nav className="admin-tabs" aria-label="Admin sections">
-        {([['queue', 'Review queue'], ['history', 'Reviewed'], ['overrides', 'Live changes'], ['users', 'Users']] as const).map(([id, label]) => (
+        {([['queue', 'Banner queue'], ['reports', 'Reports'], ['history', 'Reviewed'], ['overrides', 'Live changes'], ['users', 'Users']] as const).map(([id, label]) => (
           <button key={id} type="button" className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>{label}</button>
         ))}
       </nav>
       {tab === 'queue' && <EditList view="queue" />}
       {tab === 'history' && <EditList view="history" />}
       {tab === 'overrides' && <Overrides />}
+      {tab === 'reports' && <Reports />}
       {tab === 'users' && <Users isAdmin={user.role === 'admin'} selfId={user.id} />}
     </div>
   )
@@ -214,5 +215,49 @@ function Users({ isAdmin, selfId }: { isAdmin: boolean; selfId: number }) {
         </table>
       </div>
     </>
+  )
+}
+
+type Report = {
+  id: number; target_type: 'guide' | 'thread' | 'post'; target_id: number; reason: string; created_at: string; reporter: string
+  target: { title: string; body: string; author: string; authorId: number; hidden: boolean; game?: string; threadId?: number } | null
+}
+
+function Reports() {
+  const { items, error, reload } = useView<Report>('reports', 'reports')
+  if (error) return <p className="form-error">{error}</p>
+  if (!items) return <p className="admin-empty">Loading…</p>
+  if (!items.length) return <p className="admin-empty">No open reports.</p>
+  const act = (body: object) => api('/api/admin', body).then(reload).catch((caught: Error) => alert(caught.message))
+  return (
+    <div className="admin-list">
+      {items.map((report) => {
+        const link = report.target_type === 'guide' ? `#guide/${report.target_id}`
+          : report.target_type === 'thread' ? `#thread/${report.target_id}` : `#thread/${report.target?.threadId ?? ''}`
+        return (
+          <article key={report.id} className="admin-card">
+            <div className="admin-card-head">
+              <span className="tag action-delete">{report.target_type}</span>
+              <strong>{report.target?.title ?? '(already deleted)'}</strong>
+              <span className="muted">by {report.target?.author ?? '—'} · reported by {report.reporter} · {date(report.created_at)}</span>
+            </div>
+            <p className="admin-note">Reason: “{report.reason}”</p>
+            {report.target && <p className="plain admin-excerpt">{report.target.body}</p>}
+            <div className="admin-actions">
+              {report.target && <a className="btn ghost" href={link}>Open</a>}
+              <button className="btn ghost" type="button" onClick={() => void act({ action: 'resolve-report', reportId: report.id })}>Dismiss</button>
+              {report.target && !report.target.hidden && (
+                <button className="btn danger" type="button" onClick={() => void act({ action: 'hide', type: report.target_type, id: report.target_id })}>Hide it</button>
+              )}
+              {report.target && (
+                <button className="btn danger" type="button" onClick={() => {
+                  if (confirm(`Ban ${report.target?.author}?`)) void act({ action: 'ban', userId: report.target?.authorId }).then(() => act({ action: 'hide', type: report.target_type, id: report.target_id }))
+                }}>Ban author</button>
+              )}
+            </div>
+          </article>
+        )
+      })}
+    </div>
   )
 }

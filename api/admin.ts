@@ -40,6 +40,18 @@ export default handler(async (request) => {
         FROM users u ORDER BY u.created_at DESC LIMIT 500` as { username: string; role: string }[]
       return json({ users: users.map((row) => ({ ...row, role: effectiveRole(row.username, row.role) })) })
     }
+    if (view === 'reports') {
+      const reports = await db`
+        SELECT r.id, r.target_type, r.target_id, r.reason, r.created_at, u.username AS reporter,
+          CASE r.target_type
+            WHEN 'guide' THEN (SELECT json_build_object('title', g.title, 'body', left(g.body, 400), 'author', a.username, 'authorId', a.id, 'hidden', g.hidden, 'game', g.game) FROM guides g JOIN users a ON a.id = g.user_id WHERE g.id = r.target_id)
+            WHEN 'thread' THEN (SELECT json_build_object('title', t.title, 'body', left(t.body, 400), 'author', a.username, 'authorId', a.id, 'hidden', t.hidden, 'game', t.game) FROM forum_threads t JOIN users a ON a.id = t.user_id WHERE t.id = r.target_id)
+            ELSE (SELECT json_build_object('title', 'Reply in: ' || t.title, 'body', left(p.body, 400), 'author', a.username, 'authorId', a.id, 'hidden', p.hidden, 'threadId', t.id) FROM forum_posts p JOIN users a ON a.id = p.user_id JOIN forum_threads t ON t.id = p.thread_id WHERE p.id = r.target_id)
+          END AS target
+        FROM reports r JOIN users u ON u.id = r.user_id
+        WHERE NOT r.resolved ORDER BY r.created_at ASC LIMIT 200`
+      return json({ reports })
+    }
     if (view === 'overrides') {
       const overrides = await db`SELECT game, banner_id, data, deleted, updated_at FROM banner_overrides ORDER BY updated_at DESC LIMIT 500`
       return json({ overrides })
@@ -84,6 +96,32 @@ export default handler(async (request) => {
     }
     case 'revert': {
       await db`DELETE FROM banner_overrides WHERE game = ${checkGame(body.game)} AND banner_id = ${checkBannerId(body.bannerId)}`
+      return json({ ok: true })
+    }
+    case 'resolve-report': {
+      await db`UPDATE reports SET resolved = true WHERE id = ${Number(body.reportId)}`
+      return json({ ok: true })
+    }
+    case 'hide':
+    case 'unhide': {
+      const hidden = body.action === 'hide'
+      const targetId = Number(body.id)
+      if (body.type === 'guide') await db`UPDATE guides SET hidden = ${hidden} WHERE id = ${targetId}`
+      else if (body.type === 'thread') await db`UPDATE forum_threads SET hidden = ${hidden} WHERE id = ${targetId}`
+      else if (body.type === 'post') await db`UPDATE forum_posts SET hidden = ${hidden} WHERE id = ${targetId}`
+      else throw new HttpError(400, 'Unknown type.')
+      if (hidden) await db`UPDATE reports SET resolved = true WHERE target_type = ${String(body.type)} AND target_id = ${targetId}`
+      return json({ ok: true })
+    }
+    case 'feature': {
+      await db`UPDATE guides SET featured = ${body.value === true} WHERE id = ${Number(body.id)}`
+      return json({ ok: true })
+    }
+    case 'pin':
+    case 'lock': {
+      const value = body.value === true
+      if (body.action === 'pin') await db`UPDATE forum_threads SET pinned = ${value} WHERE id = ${Number(body.id)}`
+      else await db`UPDATE forum_threads SET locked = ${value} WHERE id = ${Number(body.id)}`
       return json({ ok: true })
     }
     case 'ban':

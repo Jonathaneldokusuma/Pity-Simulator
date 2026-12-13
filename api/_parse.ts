@@ -298,6 +298,11 @@ export async function fetchGameBanners(game: string): Promise<LiveBanner[]> {
   try {
     await attachPortraits(game, banners)
   } catch { /* portraits are optional */ }
+  if (game === 'hsr') {
+    try {
+      await attachHsr(banners)
+    } catch { /* HSR extras are optional */ }
+  }
   if (game === 'genshin') {
     try {
       const paimon = await fetch(PAIMON_URL)
@@ -333,5 +338,96 @@ async function attachPortraits(game: string, banners: LiveBanner[]) {
       const id = ids.get(number)
       if (id) banner.portrait = `https://static.atlasacademy.io/NA/CharaGraph/${id}/${id}a@1.png`
     }
+  }
+}
+
+/* ---------- Fandom wiki: official banner images named "{banner} {YYYY-MM-DD}" ---------- */
+
+const WIKI_HEADERS = { 'user-agent': 'pity-simulator (fan-made gacha simulator)' }
+
+/** Resolves wiki file base names (no extension) to image URLs, 25 names per request. */
+export async function resolveWikiFiles(host: string, names: string[]): Promise<Map<string, string>> {
+  const found = new Map<string, string>()
+  const unique = [...new Set(names)]
+  for (let index = 0; index < unique.length; index += 25) {
+    const chunk = unique.slice(index, index + 25)
+    const titles = chunk.flatMap((name) => [`File:${name}.png`, `File:${name}.jpg`])
+    const url = `https://${host}/api.php?action=query&prop=imageinfo&iiprop=url&format=json&titles=${encodeURIComponent(titles.join('|'))}`
+    try {
+      const response = await fetch(url, { headers: WIKI_HEADERS })
+      if (!response.ok) continue
+      const data = (await response.json()) as { query?: { pages?: Record<string, { title: string; imageinfo?: { url: string }[] }> } }
+      for (const page of Object.values(data.query?.pages ?? {})) {
+        const imageUrl = page.imageinfo?.[0]?.url
+        if (!imageUrl) continue
+        const base = page.title.replace(/^File:/, '').replace(/\.(png|jpe?g)$/i, '')
+        const key = chunk.find((name) => name.replace(/_/g, ' ').toLowerCase() === base.toLowerCase())
+        if (key && !found.has(key)) found.set(key, imageUrl)
+      }
+    } catch { /* skip this chunk */ }
+  }
+  return found
+}
+
+/* ---------- Honkai: Star Rail: real rate-up 4-stars, light cone banners, wiki art ---------- */
+
+type HsrWarp = { desc: string; gacha_type: string; id: string; version: string; rateup: number; rateup4: number[]; start_time: number }
+type HsrIndex = Record<string, { id: string; name: string }>
+
+const SR_RES = 'https://cdn.jsdelivr.net/gh/Mar-7th/StarRailRes@master'
+
+async function attachHsr(banners: LiveBanner[]) {
+  const [warpsResponse, charsResponse, conesResponse] = await Promise.all([
+    fetch('https://raw.githubusercontent.com/sorrainee/hsr-warp-banner-history/main/index.json'),
+    fetch('https://raw.githubusercontent.com/Mar-7th/StarRailRes/master/index_min/en/characters.json'),
+    fetch('https://raw.githubusercontent.com/Mar-7th/StarRailRes/master/index_min/en/light_cones.json'),
+  ])
+  if (!warpsResponse.ok || !charsResponse.ok || !conesResponse.ok) return
+  const warps = ((await warpsResponse.json()) as { banners: HsrWarp[] }).banners
+  const chars = (await charsResponse.json()) as HsrIndex
+  const cones = (await conesResponse.json()) as HsrIndex
+  const nameOf = (id: number) => chars[String(id)]?.name ?? cones[String(id)]?.name ?? ''
+  // Wiki file dates can differ from the server start by a day or two: try nearby dates.
+  const wikiName = new Map<LiveBanner, string[]>()
+  const nearDates = (seconds: number) => [0, 1, -1, 2, -2].map((days) =>
+    new Date((seconds + 8 * 3600 + days * 86400) * 1000).toISOString().slice(0, 10))
+  const coneBanners: LiveBanner[] = []
+
+  for (const warp of warps) {
+    if (!warp.start_time || !warp.rateup) continue
+    // Banner dates on the wiki follow server time (UTC+8).
+    const fiveName = nameOf(warp.rateup)
+    const fourNames = warp.rateup4.map(nameOf).filter(Boolean)
+    if (!fiveName) continue
+    if (warp.gacha_type === '11') {
+      const banner = banners.find((item) => !item.category && item.version === warp.version && sameUnit(item.name, fiveName))
+      if (!banner) continue
+      if (fourNames.length > 0) banner.fourStars = fourNames
+      wikiName.set(banner, nearDates(warp.start_time).map((day) => `${warp.desc} ${day}`))
+    } else if (warp.gacha_type === '12') {
+      const banner: LiveBanner = {
+        id: `hsr-lightcone-${warp.id}`, name: fiveName, version: warp.version, phase: 0,
+        startAt: new Date(warp.start_time * 1000).toISOString().slice(0, 16).replace('T', ' ') + ' UTC',
+        imageUrl: `${SR_RES}/icon/light_cone/${warp.rateup}.png`, rank: 5, kind: 'weapon', collab: false,
+        category: 'weapon', featured: [fiveName], fourStars: fourNames,
+        portrait: `${SR_RES}/image/light_cone_portrait/${warp.rateup}.png`,
+      }
+      coneBanners.push(banner)
+      wikiName.set(banner, nearDates(warp.start_time).map((day) => `${warp.desc} ${day}`))
+    }
+  }
+
+  // Phase = order of start dates within a version.
+  for (const banner of coneBanners) {
+    const starts = [...new Set(coneBanners.filter((item) => item.version === banner.version).map((item) => item.startAt))].sort()
+    banner.phase = starts.indexOf(banner.startAt) + 1
+  }
+  banners.push(...coneBanners)
+
+  const missing = [...wikiName.entries()].filter(([banner]) => !banner.art)
+  const files = await resolveWikiFiles('honkai-star-rail.fandom.com', missing.flatMap(([, names]) => names))
+  for (const [banner, names] of missing) {
+    const url = names.map((name) => files.get(name)).find(Boolean)
+    if (url) banner.art = url
   }
 }

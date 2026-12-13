@@ -1248,8 +1248,11 @@ function App() {
             ? wuwaFourStarPool
           : runRules.id === 'zenless-signal'
             ? zenlessFourStarPool
+          : catalogFour.length > 0 ? catalogFour
           : presets.find((preset) => preset.id === runRules.id)?.fourStarPool ?? '4-star reward'
-    const fourStarPool = availablePool(runRules.fourStarPool, fourStarFallback)
+    // Placeholder pools ("SR Nikke", "2★ student") give way to the real roster from the catalog.
+    const placeholderFour = catalogFour.length > 0 && runRules.fourStarPool.every((name) => !findEntry(catalog.units, name))
+    const fourStarPool = availablePool(placeholderFour ? [] : runRules.fourStarPool, fourStarFallback)
     const threeStarPool = availablePool(
       runRules.threeStarPool,
       runRules.id === 'genshin-character' && selectedWishType === 'weapon'

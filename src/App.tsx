@@ -26,6 +26,7 @@ import { AccountButton, AuthModal, BannerEditor } from './account'
 import { useAuth } from './session'
 import PityLogo from './PityLogo'
 import SiteNav from './SiteNav'
+import { findEntry, useCatalog } from './catalog'
 import type { LiveBanner, LiveGame } from './liveBanners'
 
 type BannerRules = {
@@ -98,6 +99,11 @@ const currencyAssetByPreset: Record<string, string> = {
   'star-rail-character': '/star-rail-stellar-jade.png',
   'zenless-signal': '/zenless-polychrome.svg',
   'wuwa-convene': '/wuthering-waves-astrite-official.png',
+  arknights: '/currency/arknights-orundum.png',
+  endfield: '/currency/endfield-oroberyl.png',
+  'blue-archive': '/currency/ba-pyroxene.webp',
+  fgo: '/currency/fgo-saint-quartz.png',
+  p5x: '/currency/p5x-meta-jewel.png',
 }
 const genshinCharacterFourStarFallback = ['Xiangling', 'Barbara', 'Noelle', 'Fischl', 'Sucrose']
 const genshinWeaponFourStarFallback = ['Favonius Sword', 'The Stringless', 'Dragon\'s Bane', 'The Bell', 'Sacrificial Bow']
@@ -873,6 +879,8 @@ function App() {
   const rulesIdRef = useRef(rules.id)
   useEffect(() => { rulesIdRef.current = rules.id }, [rules.id])
   const currencyAsset = currencyAssetByPreset[activeRules.id]
+  const catalog = useCatalog(activeGame ?? '')
+  const [rosterOpen, setRosterOpen] = useState<Record<string, boolean>>({})
   const nextFiveChance = useMemo(
     () => getFiveStarChance(activeRules, pity5),
     [activeRules, pity5],
@@ -1339,14 +1347,21 @@ function App() {
     return newest?.imageUrl || coverFor(presetId)
   }
   const iconFor = (name: string) =>
-    getRewardImage(name) || (selectedChoice && name === selectedChoice.featuredName ? selectedChoice.imageUrl : '')
+    getRewardImage(name) || (selectedChoice && name === selectedChoice.featuredName ? selectedChoice.imageUrl : '') || findEntry(catalog.units, name)?.i || ''
   const stageIcon = selectedChoice?.imageUrl || iconFor(activeRules.featuredPool[0] ?? '') || ''
   const stageSplash = selectedChoice?.art || selectedChoice?.portrait || (stageIcon ? splashUrl(stageIcon) : '')
   const rosterFeatured = activeRules.featuredPool.length > 0 ? activeRules.featuredPool : [activeRules.featuredName]
   const selectedLiveBanner = activeGame ? liveByGame[activeGame]?.find((banner) => banner.id === selectedBannerId) : undefined
   const hasRateUpFour = activeRules.fourStarPool.length > 0
-  const rosterFour = (hasRateUpFour ? activeRules.fourStarPool : activePreset?.fourStarPool ?? []).slice(0, 8)
-  const rosterStandard = availablePool(activeRules.offBannerPool, activeRules.offBannerName).slice(0, 12)
+  // Rarity tiers in the game's character database, highest first (e.g. Arknights 6, 5, 4).
+  const tiers = [...new Set(catalog.units.map((unit) => unit.r).filter((r): r is number => !!r))].sort((a, b) => b - a)
+  const tierNames = (tier: number | undefined) => tier ? catalog.units.filter((unit) => unit.r === tier).map((unit) => unit.n) : []
+  const presetFour = activePreset?.fourStarPool ?? []
+  const catalogFour = activeRules.bannerKind === 'character' ? tierNames(tiers[1]) : []
+  const rosterFour = hasRateUpFour ? activeRules.fourStarPool
+    : catalogFour.length > presetFour.length ? catalogFour : presetFour
+  const pooledStandard = availablePool(activeRules.offBannerPool, activeRules.offBannerName)
+  const rosterStandard = pooledStandard
 
   return (
     <main className="app" data-game={selectedPresetId} style={themeStyle}>
@@ -1717,7 +1732,7 @@ function App() {
             <div className={`roster-group ${tone}`} key={title}>
               <h3>{title}</h3>
               <ul>
-                {names.map((name) => (
+                {(rosterOpen[tone] ? names : names.slice(0, 8)).map((name) => (
                   <li key={name}>
                     <span className="roster-icon">
                       {iconFor(name) ? <img src={iconFor(name)} alt="" loading="lazy" onError={(event) => { event.currentTarget.hidden = true }} /> : name.slice(0, 1)}
@@ -1726,6 +1741,11 @@ function App() {
                   </li>
                 ))}
               </ul>
+              {names.length > 8 && (
+                <button type="button" className="link small roster-more" onClick={() => setRosterOpen((open) => ({ ...open, [tone]: !open[tone] }))}>
+                  {rosterOpen[tone] ? 'Show less' : `Look to see all ${names.length}`}
+                </button>
+              )}
             </div>
           ))}
           <p className="roster-rates">

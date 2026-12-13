@@ -1,4 +1,4 @@
-﻿import { currentUser, requireUser } from './_auth.js'
+﻿import { currentUser, effectiveRole, requireUser } from './_auth.js'
 import { GAMES } from './_banner.js'
 import { text } from './_content.js'
 import { handler, HttpError, json, readBody, sql } from './_db.js'
@@ -74,7 +74,7 @@ export default handler(async (request) => {
       WHERE user_id = ${user.id} AND NOT hidden ORDER BY created_at DESC LIMIT 8`
     return json({
       profile: {
-        username: user.username, role: user.role === 'admin' || user.role === 'moderator' ? user.role : 'member',
+        username: user.username, role: effectiveRole(user.username, user.role),
         banned: user.banned, joined: user.created_at,
         displayName: user.display_name, avatar: user.avatar, cover: user.cover, bio: user.bio, accent: user.accent,
         ...cleanStored(user.profile),

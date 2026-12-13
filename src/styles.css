@@ -1197,3 +1197,4 @@ a.btn { text-decoration: none; color: inherit; }
 .game-checks .uid { width: 110px; padding: 4px 6px; font-size: 0.8rem; }
 .row-end { display: flex; justify-content: flex-end; gap: 8px; }
 @media (max-width: 560px) { .profile-stats { grid-template-columns: repeat(3, 1fr); } }
+.form label.btn, .avatar-edit label.btn, .cover-edit label.btn { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; cursor: pointer; width: auto; }

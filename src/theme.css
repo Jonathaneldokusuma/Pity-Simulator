@@ -1,0 +1,375 @@
+/* ------------------------------------------------------------------
+   Theme layer: each game gets its own night sky, accent and glow.
+   Loaded after App.css, so it overrides the base look.
+------------------------------------------------------------------- */
+
+.app-shell {
+  --sky-top: #0d1426;
+  --sky-bottom: #1b2a4a;
+  --glow: #e8c27a;
+  --gold5: #f5c95c;
+  --violet4: #b48cff;
+  --glass: rgba(255, 255, 255, 0.06);
+  --glass-line: rgba(255, 255, 255, 0.12);
+  --text: #eef2fb;
+  --soft: #a9b4cc;
+
+  font-family: 'Manrope', system-ui, sans-serif;
+  font-size: 15px;
+  color: var(--text);
+  background:
+    radial-gradient(1200px 600px at 78% -10%, color-mix(in srgb, var(--glow) 22%, transparent), transparent 65%),
+    radial-gradient(900px 500px at 0% 0%, color-mix(in srgb, var(--rule-accent) 30%, transparent), transparent 70%),
+    linear-gradient(180deg, var(--sky-top), var(--sky-bottom) 70%, var(--sky-top));
+  background-attachment: fixed;
+  transition: background 600ms ease;
+}
+
+.app-shell[data-game='genshin-character'] { --sky-top: #0c1428; --sky-bottom: #1c2d52; --glow: #e8c27a; }
+.app-shell[data-game='star-rail-character'] { --sky-top: #0b0b1a; --sky-bottom: #22213f; --glow: #f0a35e; }
+.app-shell[data-game='zenless-signal'] { --sky-top: #0f0f10; --sky-bottom: #26241c; --glow: #e3f23a; }
+.app-shell[data-game='wuwa-convene'] { --sky-top: #071a1d; --sky-bottom: #10383b; --glow: #7fe7dc; }
+.app-shell[data-game='custom'] { --sky-top: #12131a; --sky-bottom: #2a2438; --glow: #f29bb8; }
+
+/* Starfield: two drifting layers of dots */
+.app-shell::before {
+  opacity: 0.55;
+  background-image:
+    radial-gradient(1.2px 1.2px at 20% 30%, #fff, transparent 60%),
+    radial-gradient(1px 1px at 70% 80%, #fff, transparent 60%),
+    radial-gradient(1.5px 1.5px at 40% 60%, color-mix(in srgb, var(--glow) 80%, #fff), transparent 60%),
+    radial-gradient(1px 1px at 85% 15%, #fff, transparent 60%);
+  background-size: 180px 180px, 240px 240px, 320px 320px, 140px 140px;
+  animation: drift 120s linear infinite;
+}
+
+@keyframes drift {
+  to { background-position: 180px 360px, -240px 240px, 320px -320px, 140px 280px; }
+}
+
+/* Type */
+h1,
+h2,
+.summon-copy h2,
+.stat-tile strong,
+.preset-option strong {
+  font-family: 'Chakra Petch', 'Manrope', sans-serif;
+  letter-spacing: 0;
+}
+
+h1 {
+  color: var(--text);
+  font-size: clamp(2rem, 4.2vw, 3.25rem);
+  text-shadow: 0 0 40px color-mix(in srgb, var(--glow) 45%, transparent);
+}
+
+h2,
+.panel h2 { color: var(--text); }
+
+.eyebrow { color: var(--glow); letter-spacing: 0.02em; text-transform: none; font-size: 0.85rem; }
+
+/* Panels become glass over the sky */
+.panel {
+  color: var(--text);
+  border: 1px solid var(--glass-line);
+  border-radius: 22px;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.025));
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.panel small,
+.panel p,
+.panel label > span,
+.preset-option small,
+.banner-choice small,
+td,
+th { color: var(--soft); }
+
+.panel-header svg { color: var(--glow); }
+
+/* Inputs */
+.panel input,
+.panel select {
+  color: var(--text);
+  border: 1px solid var(--glass-line);
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.28);
+  font-size: 16px;
+}
+
+.panel select option { color: #111; }
+
+.button:focus-visible,
+.preset-option:focus-visible,
+.banner-choice:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--glow);
+  outline-offset: 2px;
+}
+
+/* Buttons */
+.button { min-height: 44px; border-radius: 14px; }
+
+.button.ghost {
+  color: var(--text);
+  border-color: var(--glass-line);
+  background: var(--glass);
+}
+
+.button.primary {
+  color: #10131c;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--glow) 85%, #fff), var(--glow));
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--glow) 40%, transparent);
+}
+
+.button.accent {
+  color: #10131c;
+  background: linear-gradient(180deg, #ffe39a, var(--gold5));
+  box-shadow: 0 10px 30px rgba(245, 201, 92, 0.35);
+}
+
+.button:hover { transform: translateY(-2px); }
+
+/* Game picker */
+.preset-option {
+  color: var(--text);
+  border: 1px solid var(--glass-line);
+  border-radius: 16px;
+  background: var(--glass);
+}
+
+.preset-option.active {
+  border-color: var(--glow);
+  background: color-mix(in srgb, var(--glow) 14%, transparent);
+  box-shadow: 0 0 0 1px var(--glow), 0 12px 28px color-mix(in srgb, var(--glow) 20%, transparent);
+}
+
+.preset-swatch { box-shadow: 0 0 14px currentColor; }
+
+.source-card {
+  color: var(--text);
+  border: 1px solid var(--glass-line);
+  border-radius: 16px;
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.source-card a { color: var(--glow); }
+
+.live-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+  color: var(--soft);
+}
+
+.live-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: #8a93a8;
+}
+
+.live-status.live .live-dot {
+  background: #4ade80;
+  box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.6);
+  animation: ping 2s ease-out infinite;
+}
+
+@keyframes ping {
+  to { box-shadow: 0 0 0 8px rgba(74, 222, 128, 0); }
+}
+
+/* Banner picker */
+.banner-picker { border-bottom: 1px solid var(--glass-line); }
+
+.collection-toggle {
+  border: 1px solid var(--glass-line);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.25);
+}
+
+.collection-toggle button { color: var(--soft); background: transparent; border-radius: 999px; }
+.collection-toggle button.active { color: #10131c; background: var(--glow); }
+
+.banner-choice-grid { scrollbar-color: var(--glow) transparent; }
+
+.banner-choice {
+  position: relative;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  column-gap: 10px;
+  align-items: center;
+  text-align: left;
+  color: var(--text);
+  border: 1px solid var(--glass-line);
+  border-radius: 14px;
+  background: var(--glass);
+}
+
+.banner-choice-thumb {
+  grid-row: 1 / span 2;
+  width: 40px;
+  height: 40px;
+  object-fit: cover;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--glow) 40%, #fff0), rgba(0, 0, 0, 0.3));
+  box-shadow: inset 0 0 0 1px var(--glass-line);
+}
+
+.banner-choice span,
+.banner-choice small { grid-column: 2; }
+
+.banner-choice:hover { border-color: color-mix(in srgb, var(--glow) 60%, transparent); }
+
+.banner-choice.active {
+  color: var(--text);
+  border-color: var(--glow);
+  background: color-mix(in srgb, var(--glow) 16%, transparent);
+}
+
+.banner-choice.active small { color: var(--glow); }
+
+.upcoming-label,
+.collab-label {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 0.65rem;
+  font-weight: 800;
+}
+
+.upcoming-label { color: #10131c; background: #7dd3fc; }
+.collab-label + .upcoming-label { top: 26px; }
+
+/* Summon stage: a sky with a halo behind the featured unit */
+.summon-stage {
+  position: relative;
+  overflow: hidden;
+  color: var(--text);
+  border-radius: 20px;
+  background:
+    radial-gradient(circle at 22% 45%, color-mix(in srgb, var(--glow) 45%, transparent), transparent 42%),
+    radial-gradient(120% 80% at 100% 100%, color-mix(in srgb, var(--rule-accent) 35%, transparent), transparent 60%),
+    linear-gradient(160deg, var(--sky-bottom), var(--sky-top));
+}
+
+.summon-stage::after {
+  content: '';
+  position: absolute;
+  inset: auto -10% -40% -10%;
+  height: 70%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--glow) 18%, transparent), transparent);
+  pointer-events: none;
+}
+
+.summon-art-wrap {
+  border: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--glow) 35%, transparent), transparent 70%);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--glow) 40%, transparent), 0 0 60px color-mix(in srgb, var(--glow) 30%, transparent);
+}
+
+.summon-art-wrap::before {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border: 1px dashed color-mix(in srgb, var(--glow) 55%, transparent);
+  border-radius: 50%;
+  animation: spin 40s linear infinite;
+}
+
+.summon-art { filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.45)); }
+
+.summon-copy h2,
+.target-line { color: var(--text); }
+
+.banner-pill { border: 1px solid var(--glass-line); background: rgba(0, 0, 0, 0.25); color: var(--text); }
+.banner-pill.subtle { color: var(--soft); }
+.chip { color: var(--text); border-color: var(--glass-line); background: var(--glass); }
+.chip.featured { color: #10131c; background: var(--glow); border-color: var(--glow); }
+
+/* Meters and stats */
+.stat-tile,
+.spent-box,
+.guarantee-card {
+  color: var(--text);
+  border: 1px solid var(--glass-line);
+  border-radius: 16px;
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.stat-tile strong { color: var(--text); }
+
+.meter { background: rgba(255, 255, 255, 0.08); border-radius: 999px; }
+.meter span {
+  border-radius: 999px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--gold5) 55%, transparent), var(--gold5));
+  box-shadow: 0 0 12px var(--gold5);
+}
+.meter.four span {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--violet4) 55%, transparent), var(--violet4));
+  box-shadow: 0 0 12px var(--violet4);
+}
+
+/* Pull results: rarity glows and a reveal animation */
+.result-card {
+  color: var(--text);
+  border: 1px solid var(--glass-line);
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(0, 0, 0, 0.25));
+  animation: reveal 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.result-card:nth-child(2) { animation-delay: 40ms; }
+.result-card:nth-child(3) { animation-delay: 80ms; }
+.result-card:nth-child(4) { animation-delay: 120ms; }
+.result-card:nth-child(5) { animation-delay: 160ms; }
+.result-card:nth-child(6) { animation-delay: 200ms; }
+.result-card:nth-child(7) { animation-delay: 240ms; }
+.result-card:nth-child(8) { animation-delay: 280ms; }
+.result-card:nth-child(9) { animation-delay: 320ms; }
+.result-card:nth-child(10) { animation-delay: 360ms; }
+
+@keyframes reveal {
+  from { opacity: 0; transform: translateY(14px) scale(0.92); }
+}
+
+.result-card.rarity-5 {
+  border-color: var(--gold5);
+  background: linear-gradient(180deg, rgba(245, 201, 92, 0.32), rgba(80, 50, 10, 0.45));
+  box-shadow: 0 0 0 1px var(--gold5), 0 0 28px rgba(245, 201, 92, 0.45);
+}
+
+.result-card.rarity-4 {
+  border-color: var(--violet4);
+  background: linear-gradient(180deg, rgba(180, 140, 255, 0.28), rgba(40, 20, 80, 0.45));
+  box-shadow: 0 0 18px rgba(180, 140, 255, 0.3);
+}
+
+.result-card.rarity-3 { opacity: 0.85; }
+.result-card strong { color: var(--text); }
+.result-card.rarity-5 .rarity-label { color: #2a1c02; background: var(--gold5); }
+.result-card.rarity-4 .rarity-label { color: #1b0f33; background: var(--violet4); }
+
+/* History */
+.history-table-wrap { overflow-x: auto; }
+table { color: var(--text); }
+th { border-color: var(--glass-line); }
+td { border-color: rgba(255, 255, 255, 0.06); }
+
+.empty-state { color: var(--soft); border-color: var(--glass-line); background: rgba(0, 0, 0, 0.18); }
+
+@media (prefers-reduced-motion: reduce) {
+  .app-shell::before,
+  .summon-art-wrap::before,
+  .live-status.live .live-dot,
+  .result-card { animation: none; }
+  .button:hover { transform: none; }
+}

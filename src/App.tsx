@@ -15,10 +15,13 @@ import {
   WandSparkles,
 } from 'lucide-react'
 import './App.css'
+import './theme.css'
 import { sourcedCharacterBanners, sourcedWeaponBanners } from './genshinHistory'
 import { starRailCharacterRecords, starRailWeaponRecords } from './starRailHistory'
 import { starRailCharacterImages, starRailRewardImages } from './starRailAssets'
 import { wuwaCharacterRecords, wuwaWeaponRecords } from './wuwaHistory'
+import { fetchLiveBanners, isUpcoming, presetToGame, snapshotBanners } from './liveBanners'
+import type { LiveBanner, LiveGame } from './liveBanners'
 
 type BannerRules = {
   id: string
@@ -58,6 +61,8 @@ type BannerChoice = {
   featuredNames?: string[]
   imageUrls?: string[]
   isCollab?: boolean
+  startAt?: string
+  isLive?: boolean
 }
 
 type GenshinDbCharacter = {
@@ -87,6 +92,7 @@ const starRailStandardLightConePool = ['Night on the Milky Way', 'In the Name of
 const starRailFourStarLightConePool = ['Good Night and Sleep Well', 'Memories of the Past', 'The Moles Welcome You', 'A Secret Vow', 'Dance! Dance! Dance!', 'Resolution Shines As Pearls of Sweat']
 const starRailThreeStarPool = ['Arrows', 'Cornucopia', 'Collapsing Sky', 'Void', 'Chorus', 'Data Bank', 'Darting Arrow', 'Defense', 'Fine Fruit', 'Hidden Shadow', 'Lingering Tear', 'Loop', 'Mediation', 'Meshing Cogs', 'Multiplication', 'Mutual Demise', 'Passkey', 'Pioneering', 'Reminiscence', 'Sagacity', 'Shadowburn', 'Shattered Home', 'Sneering']
 const starRailFourStarCharacterPool = ['March 7th', 'Dan Heng', 'Asta', 'Arlan', 'Herta', 'Hook', 'Natasha', 'Pela', 'Sampo', 'Serval', 'Sushang', 'Tingyun', 'Qingque', 'Luka', 'Lynx', 'Guinaifen', 'Misha', 'Xueyi', 'Gallagher', 'Moze', 'Yukong', 'Hanya']
+const zenlessFourStarPool = ['Billy', 'Anby', 'Nicole', 'Ben', 'Corin', 'Anton', 'Lucy', 'Piper', 'Soukaku', 'Seth', 'Pulchra', 'Pan Yinhu']
 const wuwaStandardWeaponPool = ['Ages of Harvest', 'Verity\'s Handle', 'Lustrous Razor', 'Emerald of Genesis', 'Static Mist']
 const wuwaFourStarPool = ['Baizhi', 'Yangyang', 'Chixia', 'Sanhua', 'Mortefi', 'Danjin', 'Taoqi', 'Yuanwu', 'Aalto', 'Youhu', 'Baizhi']
 const wuwaThreeStarPool = ['Originite: Type IV', 'Originite: Type II', 'Originite: Type I', 'Sword of Night', 'Training Broadblade']
@@ -210,8 +216,8 @@ const presets: BannerRules[] = [
     currencyName: 'Polychrome',
     pullCost: 160,
     accent: '#ffb703',
-    sourceName: 'Dimbreath ZenlessData',
-    sourceUrl: 'https://github.com/Nagano-original-fireworks-store/Dimbreath-ZenlessData',
+    sourceName: 'BannerHistory (live)',
+    sourceUrl: 'https://bannerhistory.app/en/zzz-banners',
   },
   {
     id: 'wuwa-convene',
@@ -364,12 +370,39 @@ const wuwaWeaponBanners: BannerChoice[] = wuwaWeaponRecords.map((source) => ({
   featuredFourStars: [],
 }))
 
+const liveChoiceKey = (name: string, version: string) =>
+  `${version}|${name.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/^(kaedehara|sangonomiya)/, '')}`
+
+function liveToChoice(banner: LiveBanner): BannerChoice {
+  return {
+    id: banner.id,
+    name: banner.name,
+    featuredName: banner.name,
+    featuredNames: [banner.name],
+    imageUrl: banner.imageUrl || defaultCharacterAsset,
+    version: banner.version,
+    phase: banner.phase,
+    featuredFourStars: [],
+    isCollab: banner.collab || collaborationNames.has(banner.name.toLowerCase()),
+    startAt: banner.startAt,
+    isLive: true,
+  }
+}
+
+// Curated lists win (they carry verified 4-stars); live data fills every gap
+// and adds new/upcoming banners as soon as the source publishes them.
+function mergeLiveChoices(base: BannerChoice[], live: LiveBanner[]): BannerChoice[] {
+  const known = new Set(base.map((choice) => liveChoiceKey(choice.featuredName, choice.version)))
+  const startByKey = new Map(live.map((banner) => [liveChoiceKey(banner.name, banner.version), banner.startAt]))
+  const extra = live.filter((banner) => !known.has(liveChoiceKey(banner.name, banner.version))).map(liveToChoice)
+  return [...base.map((choice) => ({ ...choice, startAt: choice.startAt ?? startByKey.get(liveChoiceKey(choice.featuredName, choice.version)) })), ...extra]
+    .sort((a, b) => sortVersions(a.version, b.version) || (b.phase ?? 0) - (a.phase ?? 0))
+}
+
 const bannerChoices: Record<string, BannerChoice[]> = {
   'genshin-character': genshinCharacterBanners,
   'star-rail-character': starRailCharacterBanners,
-  'zenless-signal': ['Ellen', 'Zhu Yuan', 'Jane Doe', 'Yanagi'].map((name) => ({
-    id: name.toLowerCase().replaceAll(' ', '-'), name, featuredName: name, version: 'All versions', featuredFourStars: [], imageUrl: defaultCharacterAsset,
-  })),
+  'zenless-signal': [],
   'wuwa-convene': wuwaCharacterBanners,
 }
 
@@ -554,6 +587,35 @@ function App() {
   const [selectedWishType, setSelectedWishType] = useState<'character' | 'weapon'>('character')
   const [sourceState, setSourceState] = useState<'idle' | 'loading' | 'loaded' | 'error'>('idle')
   const [sourceMessage, setSourceMessage] = useState('')
+  const [liveByGame, setLiveByGame] = useState<Record<LiveGame, LiveBanner[]>>(() => ({
+    genshin: snapshotBanners('genshin'),
+    hsr: snapshotBanners('hsr'),
+    zzz: snapshotBanners('zzz'),
+    wuwa: snapshotBanners('wuwa'),
+  }))
+  const [liveStatus, setLiveStatus] = useState<'snapshot' | 'live'>('snapshot')
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void Promise.allSettled((['genshin', 'hsr', 'zzz', 'wuwa'] as const).map(async (game) => {
+      const banners = await fetchLiveBanners(game, controller.signal)
+      setLiveByGame((current) => ({ ...current, [game]: banners }))
+      return banners
+    })).then((results) => {
+      if (results.some((result) => result.status === 'fulfilled')) setLiveStatus('live')
+    })
+    return () => controller.abort()
+  }, [])
+
+  function characterChoicesFor(presetId: string): BannerChoice[] {
+    const game = presetToGame[presetId]
+    const base = presetId === 'genshin-character'
+      ? liveGenshinBanners
+      : presetId === 'star-rail-character' ? starRailCharacterBanners
+        : presetId === 'wuwa-convene' ? wuwaCharacterBanners
+          : bannerChoices[presetId] ?? []
+    return game ? mergeLiveChoices(base, liveByGame[game]) : base
+  }
 
   const activeRules = useMemo(() => normalizeRules(rules), [rules])
   const currencyAsset = currencyAssetByPreset[activeRules.id]
@@ -581,11 +643,11 @@ function App() {
   const activeOffBannerPool = activeRules.offBannerPool.length > 0 ? activeRules.offBannerPool : [activeRules.offBannerName]
   const activeBannerChoices = activeRules.id === 'genshin-character' || activeRules.id === 'star-rail-character' || activeRules.id === 'wuwa-convene'
     ? selectedWishType === 'character'
-      ? activeRules.id === 'genshin-character' ? liveGenshinBanners : activeRules.id === 'star-rail-character' ? starRailCharacterBanners : wuwaCharacterBanners
+      ? characterChoicesFor(activeRules.id)
       : weaponChoicesByPreset[activeRules.id] ?? []
-    : bannerChoices[activeRules.id] ?? []
+    : characterChoicesFor(activeRules.id)
   const bannerVersions = activeRules.id === 'genshin-character'
-    ? ['All versions', ...genshinVersions.sort(sortVersions)]
+    ? ['All versions', ...Array.from(new Set([...genshinVersions, ...activeBannerChoices.map((choice) => choice.version)])).sort(sortVersions)]
     : ['All versions', ...Array.from(new Set(activeBannerChoices.map((choice) => choice.version))).sort(sortVersions)]
   const visibleBannerChoices = selectedBannerVersion === 'All versions'
     ? activeBannerChoices
@@ -607,7 +669,19 @@ function App() {
     resetSession()
     setSourceState('idle')
     setSourceMessage('')
-    setSelectedBannerId(bannerChoices[preset.id]?.[0]?.id ?? '')
+    const firstChoice = characterChoicesFor(preset.id).find((choice) => !isUpcoming(choice)) ?? characterChoicesFor(preset.id)[0]
+    if (firstChoice) {
+      setSelectedBannerId(firstChoice.id)
+      setRules((current) => ({
+        ...current,
+        banner: `${firstChoice.name} Banner`,
+        featuredName: firstChoice.featuredName,
+        featuredPool: firstChoice.featuredNames ?? [firstChoice.featuredName],
+        fourStarPool: firstChoice.featuredFourStars,
+        imageUrl: firstChoice.imageUrl,
+        bannerVersion: firstChoice.version,
+      }))
+    } else setSelectedBannerId('')
     setSelectedBannerVersion('All versions')
     setSelectedWishType('character')
   }
@@ -700,8 +774,20 @@ function App() {
 
   async function loadLiveSource() {
     if (activeRules.id !== 'genshin-character') {
-      setSourceMessage('This source is linked for reference; live roster loading is available for Genshin first.')
-      setSourceState('error')
+      const game = presetToGame[activeRules.id]
+      if (!game) return
+      setSourceState('loading')
+      setSourceMessage('Refreshing banner history...')
+      try {
+        const banners = await fetchLiveBanners(game)
+        setLiveByGame((current) => ({ ...current, [game]: banners }))
+        setLiveStatus('live')
+        setSourceState('loaded')
+        setSourceMessage(`Loaded ${banners.length} banner records.`)
+      } catch {
+        setSourceState('error')
+        setSourceMessage('Live feed unreachable; using the bundled snapshot.')
+      }
       return
     }
 
@@ -823,6 +909,8 @@ function App() {
           ? starRailFourStarCharacterPool
           : runRules.id === 'wuwa-convene'
             ? wuwaFourStarPool
+          : runRules.id === 'zenless-signal'
+            ? zenlessFourStarPool
           : '4-star reward'
     const fourStarPool = availablePool(runRules.fourStarPool, fourStarFallback)
     const threeStarPool = availablePool(
@@ -957,7 +1045,7 @@ function App() {
   }
 
   return (
-    <main className="app-shell" style={themeStyle}>
+    <main className="app-shell" data-game={activeRules.id} style={themeStyle}>
       <header className="app-header">
         <div className="brand-lockup">
           <img className="brand-mark" src={brandLogoAsset} alt="" />
@@ -1001,11 +1089,15 @@ function App() {
               {sourceState === 'loading' ? <LoaderCircle className="spin" size={16} aria-hidden="true" /> : <Database size={16} aria-hidden="true" />}
               {sourceState === 'loading'
                 ? 'Loading...'
-                : activeRules.id === 'genshin-character'
-                  ? 'Refresh banner data'
-                  : 'Source linked'}
+                : 'Refresh banner data'}
             </button>
             {sourceMessage && <small className={`source-message ${sourceState}`}>{sourceMessage}</small>}
+            {presetToGame[activeRules.id] && (
+              <small className={`live-status ${liveStatus}`}>
+                <span className="live-dot" aria-hidden="true" />
+                {liveStatus === 'live' ? 'Live banner feed' : 'Bundled banner snapshot'} · {liveByGame[presetToGame[activeRules.id]].length} banners via bannerhistory.app
+              </small>
+            )}
           </div>
 
           <div className="preset-grid">
@@ -1057,7 +1149,7 @@ function App() {
                         setSelectedWishType(wishType)
                         setSelectedBannerVersion('All versions')
                         const choices = wishType === 'character'
-                          ? activeRules.id === 'genshin-character' ? liveGenshinBanners : activeRules.id === 'star-rail-character' ? starRailCharacterBanners : wuwaCharacterBanners
+                          ? characterChoicesFor(activeRules.id)
                           : weaponChoicesByPreset[activeRules.id] ?? []
                         if (choices[0]) selectBanner(choices[0], wishType)
                       }}
@@ -1083,8 +1175,10 @@ function App() {
                     type="button"
                     onClick={() => selectBanner(choice)}
                   >
+                    <img className="banner-choice-thumb" src={choice.imageUrl} alt="" loading="lazy" onError={handleImageFallback} />
                     <span>{choice.name}</span>
                     {choice.isCollab && <strong className="collab-label">COLLAB</strong>}
+                    {isUpcoming(choice) && <strong className="upcoming-label">SOON</strong>}
                     <small>{selectedBannerId === choice.id ? 'Selected' : `Patch ${choice.version} · Phase ${choice.phase ?? '-'}`}</small>
                     </button>
                 ))}

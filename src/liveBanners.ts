@@ -86,7 +86,7 @@ export function splashUrl(iconUrl: string): string {
     [/^(https:\/\/cdn\.jsdelivr\.net\/gh\/Mar-7th\/StarRailRes@master)\/icon\/character\/(\d+)\.png$/, '$1/image/character_preview/$2.png'],
     [/^(https:\/\/www\.starrailbuilds\.com\/hsr-assets\/SpriteOutput\/AvatarRoundIcon\/Avatar)\/(\d+)\.png$/, 'https://cdn.jsdelivr.net/gh/Mar-7th/StarRailRes@master/image/character_preview/$2.png'],
     [/^https:\/\/enka\.network\/ui\/zzz\/IconRoleCircle(\d+)\.png$/, 'https://enka.network/ui/zzz/IconRole$1.png'],
-    [/^https:\/\/assets\.bannerhistory\.app\/icons\/arknights\/operators\/(char_[\w]+)\.webp$/, 'https://raw.githubusercontent.com/Aceship/Arknight-Images/main/characters/$1_1.png'],
+    [/^https:\/\/assets\.bannerhistory\.app\/icons\/arknights\/operators\/(char_[\w]+)\.webp$/, 'https://raw.githubusercontent.com/yuanyan3060/ArknightsGameResource/main/skin/$1_1b.png'],
   ]
   for (const [pattern, replacement] of rules) {
     if (pattern.test(iconUrl)) return iconUrl.replace(pattern, replacement)

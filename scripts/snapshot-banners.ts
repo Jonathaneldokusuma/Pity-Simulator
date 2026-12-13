@@ -5,7 +5,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { SLUGS, fetchGameBanners } from '../api/_parse.ts'
 
-const keep = ['id', 'name', 'version', 'phase', 'startAt', 'imageUrl', 'collab', 'category', 'featured', 'art'] as const
+const keep = ['id', 'name', 'version', 'phase', 'startAt', 'imageUrl', 'collab', 'category', 'featured', 'art', 'fourStars'] as const
 const covers: Record<string, string> = {}
 
 for (const game of Object.keys(SLUGS)) {

@@ -15,6 +15,8 @@ export type LiveBanner = {
   featured?: string[]
   /** Official banner artwork, when the source has it */
   art?: string
+  /** Rate-up 4-stars of this banner, when a source publishes them */
+  fourStars?: string[]
 }
 
 export const SLUGS: Record<string, string> = {
@@ -207,6 +209,47 @@ const BROWSER_HEADERS = {
   'accept-language': 'en-US,en;q=0.9',
 }
 
+/* ---------- paimon-moe: per-banner rate-up 4-stars for Genshin ---------- */
+
+const PAIMON_URL = 'https://raw.githubusercontent.com/MadeBaruna/paimon-moe/main/src/data/banners.js'
+
+type PaimonEntry = { section: string; version: string; featured: string[]; rare: string[] }
+
+const smallWords = new Set(['of', 'the', 'and', 'to', 'in', 'from'])
+const idToName = (id: string) => id.split('_')
+  .map((part, index) => index > 0 && smallWords.has(part) ? part : part.charAt(0).toUpperCase() + part.slice(1))
+  .join(' ')
+
+export function parsePaimon(js: string): PaimonEntry[] {
+  // Commented-out entries are the second banner of a dual phase: keep them.
+  const text = js.replace(/^\s*\/\/ ?/gm, '')
+  const entries: PaimonEntry[] = []
+  const sectionStarts = [...text.matchAll(/^ {2}(beginners|standard|characters|weapons|chronicled): \[/gm)].map((match) => ({ name: match[1], index: match.index ?? 0 }))
+  for (const block of text.matchAll(/\{[^{}]*featured:\s*\[([^\]]*)\][^{}]*featuredRare:\s*\[([^\]]*)\][^{}]*\}/g)) {
+    const index = block.index ?? 0
+    const section = [...sectionStarts].reverse().find((start) => start.index < index)?.name ?? ''
+    const version = /version:\s*'([^']+)'/.exec(block[0])?.[1] ?? ''
+    const list = (raw: string) => [...raw.matchAll(/'([^']+)'/g)].map((match) => idToName(match[1]))
+    if (version) entries.push({ section, version, featured: list(block[1]), rare: list(block[2]) })
+  }
+  return entries
+}
+
+const sameUnit = (a: string, b: string) => {
+  const x = norm(a), y = norm(b)
+  return x === y || x.startsWith(y) || y.startsWith(x) || x.endsWith(y) || y.endsWith(x)
+}
+
+function attachPaimon(banners: LiveBanner[], entries: PaimonEntry[]) {
+  for (const banner of banners) {
+    const section = banner.category === 'weapon' ? 'weapons' : banner.category === 'chronicled' ? 'chronicled' : 'characters'
+    const names = banner.featured ?? [banner.name]
+    const match = entries.find((entry) => entry.section === section && entry.version === banner.version
+      && names.some((name) => entry.featured.some((unit) => sameUnit(unit, name))))
+    if (match && match.rare.length > 0) banner.fourStars = match.rare
+  }
+}
+
 /** Fetches and combines every bannerhistory page for one game. */
 export async function fetchGameBanners(game: string): Promise<LiveBanner[]> {
   const slug = SLUGS[game]
@@ -228,6 +271,12 @@ export async function fetchGameBanners(game: string): Promise<LiveBanner[]> {
         banners.push(...extra)
       }
     } catch { /* history is optional */ }
+  }
+  if (game === 'genshin') {
+    try {
+      const paimon = await fetch(PAIMON_URL)
+      if (paimon.ok) attachPaimon(banners, parsePaimon(await paimon.text()))
+    } catch { /* 4-star data is optional */ }
   }
   return banners.sort((a, b) => b.startAt.localeCompare(a.startAt) || a.name.localeCompare(b.name))
 }

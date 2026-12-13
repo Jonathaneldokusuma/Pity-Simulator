@@ -785,3 +785,4 @@ tr.r4 td:nth-child(3) { color: var(--purple); }
   .stage-art[data-art='true'] { padding: 16px 16px 0; min-height: 0; }
 }
 .stage h1.long { font-size: clamp(1.5rem, 3vw, 2.1rem); }
+.roster-group.unknown h3 { color: #fbbf24; } .roster-group.unknown .roster-icon { box-shadow: none; } .roster-group.unknown .roster-name { color: var(--soft); }

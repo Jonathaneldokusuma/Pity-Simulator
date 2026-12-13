@@ -209,7 +209,7 @@ const presets: BannerRules[] = [
     featuredName: 'Exclusive S-rank agent',
     offBannerName: 'Standard S-rank agent',
     featuredPool: ['Ellen', 'Zhu Yuan', 'Jane Doe', 'Yanagi'],
-    offBannerPool: ['Soldier 11', 'Rina', 'Koleda', 'Lycaon', 'Grace', 'Nekomata', 'Alexandrina'],
+    offBannerPool: ['Grace', 'Koleda', 'Lycaon', 'Nekomata', 'Rina', 'Soldier 11'],
     fourStarPool: ['Billy', 'Anby', 'Nicole', 'Ben', 'Corin', 'Anton', 'Seth'],
     threeStarPool: ['W-Engine scrap', 'Hollow material', 'Drive disc shard', 'Inter-Knot coupon'],
     imageUrl: defaultCharacterAsset,
@@ -234,7 +234,7 @@ const presets: BannerRules[] = [
     featuredName: 'Featured 5-star resonator',
     offBannerName: 'Standard 5-star resonator',
     featuredPool: ['Jiyan', 'Changli', 'Zhezhi', 'Camellya'],
-    offBannerPool: ['Verina', 'Lingyang', 'Calcharo', 'Encore', 'Jianxin', 'Shorekeeper', 'Encore'],
+    offBannerPool: ['Verina', 'Lingyang', 'Calcharo', 'Encore', 'Jianxin'],
     fourStarPool: ['Danjin', 'Sanhua', 'Mortefi', 'Chixia', 'Baizhi', 'Yangyang', 'Taoqi'],
     threeStarPool: ['Tuner scrap', 'Weapon shell', 'Resonance dust', 'Casket material'],
     imageUrl: defaultCharacterAsset,
@@ -550,7 +550,7 @@ function liveToChoice(banner: LiveBanner): BannerChoice {
     imageUrl: banner.imageUrl || defaultCharacterAsset,
     version: banner.version,
     phase: banner.phase,
-    featuredFourStars: [],
+    featuredFourStars: banner.fourStars ?? [],
     isCollab: banner.collab || collaborationNames.has(banner.name.toLowerCase()),
     startAt: banner.startAt,
     isLive: true,
@@ -575,7 +575,12 @@ function mergeLiveChoices(base: BannerChoice[], live: LiveBanner[]): BannerChoic
   const extra = live.filter((banner) => !known.has(liveChoiceKey(banner.name, banner.version))).map(liveToChoice)
   return [...base.map((choice) => {
     const match = liveByKey.get(liveChoiceKey(choice.featuredName, choice.version))
-    return { ...choice, startAt: choice.startAt ?? match?.startAt, art: choice.art ?? match?.art }
+    return {
+      ...choice,
+      startAt: choice.startAt ?? match?.startAt,
+      art: choice.art ?? match?.art,
+      featuredFourStars: choice.featuredFourStars.length > 0 ? choice.featuredFourStars : match?.fourStars ?? [],
+    }
   }), ...extra]
     .sort((a, b) => sortVersions(a.version, b.version) || (b.phase ?? 0) - (a.phase ?? 0))
 }
@@ -1318,8 +1323,9 @@ function App() {
   const stageIcon = selectedChoice?.imageUrl || iconFor(activeRules.featuredPool[0] ?? '') || ''
   const stageSplash = selectedChoice?.art || (stageIcon ? splashUrl(stageIcon) : '')
   const rosterFeatured = activeRules.featuredPool.length > 0 ? activeRules.featuredPool : [activeRules.featuredName]
-  const rosterFour = (activeRules.fourStarPool.length > 0 ? activeRules.fourStarPool : activePreset?.fourStarPool ?? []).slice(0, 8)
-  const rosterStandard = (activeRules.offBannerPool.length > 0 ? activeRules.offBannerPool : [activeRules.offBannerName]).slice(0, 12)
+  const hasRateUpFour = activeRules.fourStarPool.length > 0
+  const rosterFour = (hasRateUpFour ? activeRules.fourStarPool : activePreset?.fourStarPool ?? []).slice(0, 8)
+  const rosterStandard = availablePool(activeRules.offBannerPool, activeRules.offBannerName).slice(0, 12)
 
   return (
     <main className="app" data-game={selectedPresetId} style={themeStyle}>
@@ -1670,7 +1676,7 @@ function App() {
           </div>
           {([
             ['Featured ' + rarityName(5), rosterFeatured, 'r5'],
-            [activeRules.fourStarPool.length > 0 ? 'Rate-up ' + rarityName(4) : rarityName(4) + ' pool', rosterFour, 'r4'],
+            [hasRateUpFour ? 'Rate-up ' + rarityName(4) : `${rarityName(4)} pool (rate-ups not published for this banner)`, rosterFour, hasRateUpFour ? 'r4' : 'r4 unknown'],
             [activeCategory?.kind === 'pool' ? 'Also in pool' : 'Standard ' + rarityName(5) + ' (lose rate-up)', activeCategory?.kind === 'pool' ? [] : rosterStandard, 'std'],
           ] as [string, string[], string][]).filter(([, names]) => names.length > 0).map(([title, names, tone]) => (
             <div className={`roster-group ${tone}`} key={title}>

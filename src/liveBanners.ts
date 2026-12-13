@@ -12,6 +12,7 @@ export type LiveBanner = {
   featured?: string[]
   art?: string
   fourStars?: string[]
+  portrait?: string
 }
 
 export type LiveGame =

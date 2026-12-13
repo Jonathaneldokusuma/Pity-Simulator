@@ -71,6 +71,8 @@ type BannerChoice = {
   isLive?: boolean
   /** Official banner artwork */
   art?: string
+  /** Full-size character art */
+  portrait?: string
 }
 
 type GenshinDbCharacter = {
@@ -555,6 +557,7 @@ function liveToChoice(banner: LiveBanner): BannerChoice {
     startAt: banner.startAt,
     isLive: true,
     art: banner.art,
+    portrait: banner.portrait,
   }
 }
 
@@ -579,6 +582,7 @@ function mergeLiveChoices(base: BannerChoice[], live: LiveBanner[]): BannerChoic
       ...choice,
       startAt: choice.startAt ?? match?.startAt,
       art: choice.art ?? match?.art,
+      portrait: choice.portrait ?? match?.portrait,
       featuredFourStars: choice.featuredFourStars.length > 0 ? choice.featuredFourStars : match?.fourStars ?? [],
     }
   }), ...extra]
@@ -1321,7 +1325,7 @@ function App() {
   const iconFor = (name: string) =>
     getRewardImage(name) || (selectedChoice && name === selectedChoice.featuredName ? selectedChoice.imageUrl : '')
   const stageIcon = selectedChoice?.imageUrl || iconFor(activeRules.featuredPool[0] ?? '') || ''
-  const stageSplash = selectedChoice?.art || (stageIcon ? splashUrl(stageIcon) : '')
+  const stageSplash = selectedChoice?.art || selectedChoice?.portrait || (stageIcon ? splashUrl(stageIcon) : '')
   const rosterFeatured = activeRules.featuredPool.length > 0 ? activeRules.featuredPool : [activeRules.featuredName]
   const hasRateUpFour = activeRules.fourStarPool.length > 0
   const rosterFour = (hasRateUpFour ? activeRules.fourStarPool : activePreset?.fourStarPool ?? []).slice(0, 8)

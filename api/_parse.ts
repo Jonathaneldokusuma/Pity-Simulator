@@ -17,6 +17,8 @@ export type LiveBanner = {
   art?: string
   /** Rate-up 4-stars of this banner, when a source publishes them */
   fourStars?: string[]
+  /** Full-size character art (portrait), when known */
+  portrait?: string
 }
 
 export const SLUGS: Record<string, string> = {
@@ -131,6 +133,12 @@ export const HISTORY_SLUGS: Record<string, string> = {
   hsr: 'hsr-pickup-history',
   zzz: 'zzz-pickup-history',
   wuwa: 'wuwa-pickup-history',
+  nikke: 'nikke-pickup-history',
+  ba: 'ba-pickup-history',
+  gf2: 'gf2-pickup-history',
+  p5x: 'p5x-pickup-history',
+  czn: 'czn-pickup-history',
+  nte: 'nte-pickup-history',
 }
 
 type Unit = { id?: string; enName?: string; name?: unknown; icon?: string }
@@ -156,21 +164,32 @@ function collectArt(node: unknown, out: { character?: string; url: string }[], c
   }
 }
 
-export type HistoryResult = { art: Record<string, string>; extra: LiveBanner[] }
+const patchGames = new Set(['genshin', 'hsr', 'zzz', 'wuwa'])
+
+export type HistoryResult = { art: Record<string, string>; extra: LiveBanner[]; dateArt: Record<string, string> }
 
 export function parseHistory(html: string, game: string): HistoryResult {
   const art: Record<string, string> = {}
+  const dateArt: Record<string, string> = {}
   const extra: LiveBanner[] = []
   for (const record of extractObjects(decodePayload(html))) {
+    // Some games (NIKKE...) only reference characters indirectly: key their art by start date.
+    const artImages = Array.isArray(record.artImages)
+      ? (record.artImages as unknown[]).filter((url): url is string => typeof url === 'string' && /^https:\/\//.test(url))
+      : []
+    const recordStart = toIso(record.startAt ?? record.start)
+    if (artImages.length > 0 && recordStart && !dateArt[recordStart.slice(0, 10)]) dateArt[recordStart.slice(0, 10)] = artImages[0]
+
     const characters = Array.isArray(record.characters) ? (record.characters as Unit[]) : []
     const weapons = Array.isArray(record.weapons) ? (record.weapons as Unit[]) : []
     if (typeof record.kind !== 'string' && characters.length === 0) continue
     if (!('startAt' in record) && !('start' in record)) continue
     const idMatch = /(\d+\.\d+)[-_]P?(\d+)/i.exec(String(record.id))
-    const version = String(record.version ?? idMatch?.[1] ?? '')
+    const startAt = toIso(record.startAt ?? record.start)
+    // Games without patch numbers use year.month, like the rerun pages.
+    const version = String(record.version ?? (patchGames.has(game) ? idMatch?.[1] : undefined) ?? (startAt ? startAt.slice(0, 7).replace('-', '.') : ''))
     if (!version) continue
     const phase = Number(record.phase ?? idMatch?.[2] ?? 0)
-    const startAt = toIso(record.startAt ?? record.start)
     const kind = String(record.kind ?? 'character')
 
     // Official art -> keyed by version|character so character banners can use it.
@@ -200,7 +219,7 @@ export function parseHistory(html: string, game: string): HistoryResult {
       })
     }
   }
-  return { art, extra }
+  return { art, extra, dateArt }
 }
 
 const BROWSER_HEADERS = {
@@ -263,15 +282,22 @@ export async function fetchGameBanners(game: string): Promise<LiveBanner[]> {
     try {
       const history = await fetch(`https://bannerhistory.app/en/${historySlug}`, { headers: BROWSER_HEADERS })
       if (history.ok) {
-        const { art, extra } = parseHistory(await history.text(), game)
+        const { art, extra, dateArt } = parseHistory(await history.text(), game)
+        const perDay = new Map<string, number>()
+        for (const banner of banners) perDay.set(banner.startAt.slice(0, 10), (perDay.get(banner.startAt.slice(0, 10)) ?? 0) + 1)
         for (const banner of banners) {
           const url = art[`${banner.version}|${norm(banner.name)}`]
+            // Date match only when exactly one banner starts that day, so art never lands on the wrong unit.
+            ?? (perDay.get(banner.startAt.slice(0, 10)) === 1 ? dateArt[banner.startAt.slice(0, 10)] : undefined)
           if (url) banner.art = url
         }
         banners.push(...extra)
       }
     } catch { /* history is optional */ }
   }
+  try {
+    await attachPortraits(game, banners)
+  } catch { /* portraits are optional */ }
   if (game === 'genshin') {
     try {
       const paimon = await fetch(PAIMON_URL)
@@ -279,4 +305,33 @@ export async function fetchGameBanners(game: string): Promise<LiveBanner[]> {
     } catch { /* 4-star data is optional */ }
   }
   return banners.sort((a, b) => b.startAt.localeCompare(a.startAt) || a.name.localeCompare(b.name))
+}
+
+/* ---------- full-size portraits from per-game databases ---------- */
+
+async function attachPortraits(game: string, banners: LiveBanner[]) {
+  if (game === 'ba') {
+    // SchaleDB: icon file name == student PathName.
+    const response = await fetch('https://schaledb.com/data/en/students.min.json')
+    if (!response.ok) return
+    const data = (await response.json()) as Record<string, { Id: number; PathName: string }> | { Id: number; PathName: string }[]
+    const ids = new Map((Array.isArray(data) ? data : Object.values(data)).map((student) => [student.PathName, student.Id]))
+    for (const banner of banners) {
+      const path = /\/students\/([^/.]+)\./.exec(banner.imageUrl)?.[1]
+      const id = path ? ids.get(path) : undefined
+      if (id) banner.portrait = `https://schaledb.com/images/student/portrait/${id}.webp`
+    }
+  }
+  if (game === 'fgo') {
+    // Atlas Academy: icon file name == servant collectionNo.
+    const response = await fetch('https://api.atlasacademy.io/export/NA/basic_servant.json')
+    if (!response.ok) return
+    const data = (await response.json()) as { id: number; collectionNo: number }[]
+    const ids = new Map(data.map((servant) => [servant.collectionNo, servant.id]))
+    for (const banner of banners) {
+      const number = Number(/\/icons\/fgo\/(\d+)\./.exec(banner.imageUrl)?.[1])
+      const id = ids.get(number)
+      if (id) banner.portrait = `https://static.atlasacademy.io/NA/CharaGraph/${id}/${id}a@1.png`
+    }
+  }
 }

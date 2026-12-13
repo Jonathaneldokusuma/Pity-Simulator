@@ -786,3 +786,7 @@ tr.r4 td:nth-child(3) { color: var(--purple); }
 }
 .stage h1.long { font-size: clamp(1.5rem, 3vw, 2.1rem); }
 .roster-group.unknown h3 { color: #fbbf24; } .roster-group.unknown .roster-icon { box-shadow: none; } .roster-group.unknown .roster-name { color: var(--soft); }
+
+/* Icon-only games: never upscale a small icon past its sharp size */
+.stage-portrait { max-width: 220px; max-height: 220px; image-rendering: auto; }
+.stage-art[data-splash='false']::before { inset: auto; width: 260px; height: 260px; }

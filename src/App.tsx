@@ -1440,6 +1440,8 @@ function App() {
     const newest = game ? liveByGame[game]?.find((banner) => banner.imageUrl && (!banner.category || banner.category === 'character' || banner.category === 'limited')) : undefined
     return newest?.imageUrl || coverFor(presetId)
   }
+  const catalogImage = (name: string) =>
+    (unitKind === 'weapon' ? findEntry(catalog.weapons, name) ?? findEntry(catalog.units, name) : findEntry(catalog.units, name) ?? findEntry(catalog.weapons, name))?.i || ''
   const iconFor = (name: string) =>
     getRewardImage(name) || (selectedChoice && name === selectedChoice.featuredName ? selectedChoice.imageUrl : '') || findEntry(catalog.units, name)?.i || ''
   const stageIcon = selectedChoice?.imageUrl || iconFor(activeRules.featuredPool[0] ?? '') || ''
@@ -1732,9 +1734,9 @@ function App() {
               {lastBatch.map((result) => (
                 <li className={`result r${result.rarity} ${result.featured ? 'featured' : ''}`} key={result.id}>
                   <div className="result-art">
-                    {result.imageUrl && (
+                    {(result.imageUrl || catalogImage(result.name)) && (
                       <img
-                        src={result.imageUrl}
+                        src={result.imageUrl || catalogImage(result.name)}
                         alt=""
                         onError={(event) => {
                           event.currentTarget.hidden = true

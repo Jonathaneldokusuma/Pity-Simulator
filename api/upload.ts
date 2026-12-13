@@ -2,7 +2,8 @@ import { put } from '@vercel/blob'
 import { requireUser } from './_auth.js'
 import { handler, HttpError, json, readBody, sql } from './_db.js'
 
-export const config = { runtime: 'edge' }
+// Node.js runtime: the Blob upload library needs Node modules that Edge lacks.
+export const config = { runtime: 'nodejs' }
 
 const MAX_BYTES = 2_500_000
 
@@ -19,7 +20,7 @@ function imageType(bytes: Uint8Array): 'webp' | 'png' | 'jpg' | null {
  * POST /api/upload { data: base64 image } -> { url }
  * The browser shrinks and re-encodes pictures (which also strips location data) before sending.
  */
-export default handler(async (request) => {
+export const POST = handler(async (request) => {
   if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
   const user = await requireUser(request)
   const db = sql()

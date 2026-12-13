@@ -1124,3 +1124,18 @@ a.btn { text-decoration: none; color: inherit; }
 .roster-more { margin-top: 6px; }
 .pull img.cur { width: 22px; height: 22px; object-fit: contain; }
 
+
+/* ZZZ & long standard names: wrap instead of clipping */
+.roster-group li { min-width: 0; }
+.roster-group.std .roster-name { white-space: normal; line-height: 1.15; overflow-wrap: anywhere; }
+.odds-line.radiance { color: #fbbf24; margin-top: 4px; }
+.meter-row.spark .bar i { background: linear-gradient(90deg, #22d3ee, #a78bfa); }
+.chronicled-path { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 0.85rem; }
+.chronicled-path select { flex: 1; padding: 6px 8px; border-radius: 8px; background: var(--panel-2, #1b2230); color: inherit; border: 1px solid var(--line); }
+.result strong .copies { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 6px; background: rgba(255,255,255,.12); font-style: normal; font-size: 0.72rem; }
+.collection { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+.collection h3 { margin: 0 0 8px; font-size: 0.8rem; color: var(--soft); }
+.collection ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; }
+.collection li { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; min-width: 0; }
+.collection li span:nth-child(2) { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.collection li b { color: var(--gold, #f5c451); font-size: 0.8rem; }

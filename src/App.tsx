@@ -61,6 +61,12 @@ type BannerRules = {
   status?: 'new' | 'upcoming'
   /** Rules not confirmed from an official rates page */
   estimated?: boolean
+  /** Free featured copy after this many pulls on one banner (spark / mileage); 0 = none */
+  sparkAt?: number
+  /** Genshin Capturing Radiance: a lost 50/50 can still win, and is forced after 3 losses in a row */
+  radiance?: boolean
+  /** Genshin Chronicled Wish: the player chooses a path target from the banner's pool */
+  chronicled?: boolean
 }
 
 type BannerChoice = {
@@ -143,6 +149,10 @@ type PullResult = {
   chance: number
   guaranteed: boolean
   imageUrl: string
+  radiance?: boolean
+  spark?: boolean
+  /** How many copies of this unit the session holds after this pull */
+  copies?: number
 }
 
 type Totals = {
@@ -185,6 +195,7 @@ const presets: BannerRules[] = [
     guaranteeRate: 50,
     hasGuarantee: true,
     currencyName: 'Primogem',
+    radiance: true,
     pullCost: 160,
     accent: '#2f80ed',
     sourceName: 'BannerHistory + genshin-db',
@@ -285,7 +296,7 @@ const extraPresets: BannerRules[] = [
     featuredName: 'Rate-up 6★ operator', offBannerName: 'Standard 6★ operator',
     featuredPool: [], offBannerPool: [], fourStarPool: ['5★ operator'], threeStarPool: ['4★ operator'],
     imageUrl: defaultCharacterAsset, baseFiveRate: 0.8, softPityStart: 66, hardPity: 80, baseFourRate: 8, hardFourPity: 10,
-    guaranteeRate: 50, hasGuarantee: false, currencyName: 'Oroberyl', pullCost: 500, accent: '#f2c94c',
+    guaranteeRate: 50, hasGuarantee: false, currencyName: 'Oroberyl', pullCost: 500, sparkAt: 120, accent: '#f2c94c',
     sourceName: 'BannerHistory', sourceUrl: bannerHistory('endfield'), rarityNames: ['6★', '5★', '4★'], estimated: true,
   },
   {
@@ -301,7 +312,7 @@ const extraPresets: BannerRules[] = [
     featuredName: 'Pick-up 3★ student', offBannerName: 'Other 3★ student',
     featuredPool: [], offBannerPool: [], fourStarPool: ['2★ student'], threeStarPool: ['1★ student'],
     imageUrl: defaultCharacterAsset, baseFiveRate: 3, softPityStart: 200, hardPity: 200, baseFourRate: 18.5, hardFourPity: 10,
-    guaranteeRate: 23, hasGuarantee: false, currencyName: 'Pyroxene', pullCost: 120, accent: '#38bdf8',
+    guaranteeRate: 23, hasGuarantee: false, currencyName: 'Pyroxene', pullCost: 120, sparkAt: 200, accent: '#38bdf8',
     sourceName: 'BannerHistory', sourceUrl: bannerHistory('ba'), rarityNames: ['3★', '2★', '1★'],
   },
   {
@@ -309,7 +320,7 @@ const extraPresets: BannerRules[] = [
     featuredName: 'Pick-up SSR Nikke', offBannerName: 'Other SSR Nikke',
     featuredPool: [], offBannerPool: [], fourStarPool: ['SR Nikke'], threeStarPool: ['R Nikke'],
     imageUrl: defaultCharacterAsset, baseFiveRate: 4, softPityStart: 200, hardPity: 200, baseFourRate: 43, hardFourPity: 10,
-    guaranteeRate: 50, hasGuarantee: false, currencyName: 'Gem', pullCost: 300, accent: '#ef4444',
+    guaranteeRate: 50, hasGuarantee: false, currencyName: 'Gem', pullCost: 300, sparkAt: 200, accent: '#ef4444',
     sourceName: 'BannerHistory', sourceUrl: bannerHistory('nikke'), rarityNames: ['SSR', 'SR', 'R'],
   },
   {
@@ -381,14 +392,39 @@ type BannerCategory = {
 
 const standardCategory = (label = 'Standard'): BannerCategory => ({
   id: 'standard', label, kind: 'pool',
-  overrides: { banner: `${label} banner`, guaranteeRate: 100, hasGuarantee: false },
+  overrides: { banner: `${label} banner`, guaranteeRate: 100, hasGuarantee: false, sparkAt: 0, radiance: false, chronicled: false },
 })
+
+/** Copy counter label per game: Genshin C0–C6, Star Rail E0–E6, Arknights Pot1–6, Endfield P0–P5... */
+function copiesLabel(presetId: string, kind: 'character' | 'weapon', copies: number): string {
+  if (copies < 1) return ''
+  const capped = (prefix: string, base: number, max: number) => {
+    const level = copies - 1 + base
+    return level > max ? `${prefix}${max}+${level - max}` : `${prefix}${level}`
+  }
+  if (kind === 'weapon') {
+    if (presetId === 'star-rail-character') return capped('S', 1, 5)
+    return capped('R', 1, 5)
+  }
+  switch (presetId) {
+    case 'genshin-character': return capped('C', 0, 6)
+    case 'star-rail-character': return capped('E', 0, 6)
+    case 'zenless-signal': return capped('M', 0, 6)
+    case 'wuwa-convene': return capped('S', 0, 6)
+    case 'arknights': return capped('Pot', 1, 6)
+    case 'endfield': return capped('P', 0, 5)
+    case 'fgo': return capped('NP', 1, 5)
+    case 'gf2': return capped('V', 0, 6)
+    case 'p5x': return capped('A', 0, 6)
+    default: return `×${copies}`
+  }
+}
 
 const categoriesByPreset: Record<string, BannerCategory[]> = {
   'genshin-character': [
     { id: 'character', label: 'Character Event', kind: 'character' },
-    { id: 'weapon', label: 'Weapon', kind: 'weapon', overrides: { baseFiveRate: 0.7, softPityStart: 63, hardPity: 80, baseFourRate: 6, guaranteeRate: 75 } },
-    { id: 'chronicled', label: 'Chronicled', kind: 'character', source: 'chronicled' },
+    { id: 'weapon', label: 'Weapon', kind: 'weapon', overrides: { baseFiveRate: 0.7, softPityStart: 63, hardPity: 80, baseFourRate: 6, guaranteeRate: 75, radiance: false } },
+    { id: 'chronicled', label: 'Chronicled', kind: 'character', source: 'chronicled', overrides: { radiance: false, chronicled: true } },
     standardCategory('Standard'),
   ],
   'star-rail-character': [
@@ -407,7 +443,7 @@ const categoriesByPreset: Record<string, BannerCategory[]> = {
   ],
   arknights: [
     { id: 'character', label: 'Headhunting', kind: 'character' },
-    { id: 'limited', label: 'Limited', kind: 'character', source: 'limited', overrides: { guaranteeRate: 70 } },
+    { id: 'limited', label: 'Limited', kind: 'character', source: 'limited', overrides: { guaranteeRate: 70, sparkAt: 300 } },
     standardCategory('Standard'),
   ],
   fgo: [
@@ -422,7 +458,7 @@ function categoriesFor(presetId: string): BannerCategory[] {
   return categoriesByPreset[presetId] ?? [{ id: 'character', label: 'Limited', kind: 'character' }, standardCategory('Standard')]
 }
 
-const rateKeys = ['baseFiveRate', 'softPityStart', 'hardPity', 'baseFourRate', 'hardFourPity', 'guaranteeRate', 'hasGuarantee', 'currencyName', 'pullCost', 'offBannerPool', 'offBannerName'] as const
+const rateKeys = ['baseFiveRate', 'softPityStart', 'hardPity', 'baseFourRate', 'hardFourPity', 'guaranteeRate', 'hasGuarantee', 'currencyName', 'pullCost', 'offBannerPool', 'offBannerName', 'sparkAt', 'radiance', 'chronicled'] as const
 
 const customPreset: BannerRules = {
   id: 'custom',
@@ -769,6 +805,11 @@ function App() {
   const [totals, setTotals] = useState<Totals>(emptyTotals)
   const [lastBatch, setLastBatch] = useState<PullResult[]>([])
   const [history, setHistory] = useState<PullResult[]>([])
+  // Session counters: Capturing Radiance loss streak, pulls toward spark, copies owned.
+  const [lossStreak, setLossStreak] = useState(0)
+  const [sparkCount, setSparkCount] = useState(0)
+  const [owned, setOwned] = useState<Record<string, number>>({})
+  const [chronicledTarget, setChronicledTarget] = useState('')
   const [copied, setCopied] = useState(false)
   const [selectedBannerId, setSelectedBannerId] = useState('6-7-p1')
   const [selectedBannerVersion, setSelectedBannerVersion] = useState('All versions')
@@ -922,6 +963,9 @@ function App() {
     setTotals(emptyTotals)
     setLastBatch([])
     setHistory([])
+    setLossStreak(0)
+    setSparkCount(0)
+    setOwned({})
   }
 
   function selectPreset(preset: BannerRules) {
@@ -1190,8 +1234,10 @@ function App() {
 
   function performPulls(requestedPulls: number, stopOnFeatured = false) {
     const runRules = activeRules
-    const featuredPool = availablePool(runRules.featuredPool, runRules.featuredName)
-    const offBannerPool = availablePool(runRules.offBannerPool, runRules.offBannerName)
+    const chronicled = runRules.chronicled && chronicledPath.length > 0
+    const featuredPool = chronicled ? [pathTarget] : availablePool(runRules.featuredPool, runRules.featuredName)
+    const chronicledRest = chronicledPath.filter((name) => name !== pathTarget)
+    const offBannerPool = chronicled && chronicledRest.length > 0 ? chronicledRest : availablePool(runRules.offBannerPool, runRules.offBannerName)
     const fourStarFallback = runRules.id === 'genshin-character'
       ? selectedWishType === 'weapon' ? genshinWeaponFourStarFallback : genshinCharacterFourStarFallback
       : runRules.id === 'star-rail-character' && selectedWishType === 'weapon'
@@ -1219,6 +1265,13 @@ function App() {
     let nextPity5 = pity5
     let nextPity4 = pity4
     let nextGuaranteed = guaranteed
+    let nextLossStreak = lossStreak
+    let nextSpark = sparkCount
+    const nextOwned = { ...owned }
+    const gain = (name: string) => {
+      nextOwned[name] = (nextOwned[name] ?? 0) + 1
+      return nextOwned[name]
+    }
     const nextTotals = { ...totals }
 
     for (let index = 0; index < limit; index += 1) {
@@ -1229,15 +1282,42 @@ function App() {
       nextTotals.pulls += 1
       nextTotals.spent += runRules.pullCost
 
+      // Spark / mileage: a free featured copy once the banner's pull count reaches the threshold.
+      let sparkedNow = false
+      if (runRules.sparkAt && nextSpark < runRules.sparkAt) {
+        nextSpark += 1
+        if (nextSpark === runRules.sparkAt) {
+          const sparkName = pickRewardName(featuredPool, runRules.featuredName)
+          batch.push({
+            id: resultId(pullNumber) + '-spark', number: pullNumber, rarity: 5, name: sparkName, featured: true,
+            pityAt: 0, chance: 100, guaranteed: true, spark: true, copies: gain(sparkName),
+            imageUrl: getRewardImage(sparkName) || runRules.imageUrl,
+          })
+          nextTotals.featured += 1
+          sparkedNow = true
+        }
+      }
+
       if (hitFiveStar) {
         const pityAt = nextPity5 + 1
         const wasGuaranteed = runRules.hasGuarantee && nextGuaranteed
-        const wonFeatured = wasGuaranteed || Math.random() * 100 < runRules.guaranteeRate
+        let wonFeatured = wasGuaranteed || Math.random() * 100 < runRules.guaranteeRate
+        // Capturing Radiance: forced win after 3 lost 50/50s in a row, otherwise a 10% save on a loss.
+        let radiance = false
+        if (runRules.radiance && !wasGuaranteed) {
+          if (!wonFeatured && (nextLossStreak >= 3 || Math.random() < 0.1)) {
+            wonFeatured = true
+            radiance = true
+          }
+          nextLossStreak = radiance ? 0 : wonFeatured ? nextLossStreak : nextLossStreak + 1
+        }
 
         const rewardName = wonFeatured
           ? pickRewardName(featuredPool, runRules.featuredName)
           : pickRewardName(offBannerPool, runRules.offBannerName)
         batch.push({
+          radiance,
+          copies: gain(rewardName),
           id: resultId(pullNumber),
           number: pullNumber,
           rarity: 5,
@@ -1257,7 +1337,7 @@ function App() {
         nextPity4 += 1
         nextGuaranteed = runRules.hasGuarantee ? !wonFeatured : false
 
-        if (stopOnFeatured && wonFeatured) {
+        if (stopOnFeatured && (wonFeatured || sparkedNow)) {
           break
         }
 
@@ -1276,6 +1356,7 @@ function App() {
           number: pullNumber,
           rarity: 4,
           name: rewardName,
+          copies: gain(rewardName),
           featured: false,
           pityAt: nextPity4 + 1,
           chance: fourChance,
@@ -1301,8 +1382,12 @@ function App() {
 
         nextPity4 += 1
       }
+      if (stopOnFeatured && sparkedNow) break
     }
 
+    setLossStreak(nextLossStreak)
+    setSparkCount(nextSpark)
+    setOwned(nextOwned)
     setPity5(nextPity5)
     setPity4(nextPity4)
     setGuaranteed(nextGuaranteed)
@@ -1337,6 +1422,15 @@ function App() {
   const activePreset = presets.find((preset) => preset.id === selectedPresetId)
   const selectedChoice = activeBannerChoices.find((choice) => choice.id === selectedBannerId)
   const shownChoices = visibleBannerChoices.slice(0, 120)
+  // Chronicled Wish: every featured unit of the same version/phase is a possible path.
+  const chronicledPath = activeRules.chronicled && selectedChoice
+    ? [...new Set(activeBannerChoices
+      .filter((choice) => choice.version === selectedChoice.version && choice.phase === selectedChoice.phase)
+      .flatMap((choice) => choice.featuredNames ?? [choice.featuredName]))]
+    : []
+  const pathTarget = chronicledPath.includes(chronicledTarget) ? chronicledTarget : selectedChoice?.featuredName ?? ''
+  const unitKind: 'character' | 'weapon' = activeRules.bannerKind
+  const collection = Object.entries(owned).sort((a, b) => b[1] - a[1])
   const gameStatus = activeGame ? liveStatus[activeGame] : undefined
   const kindLabel = activeRules.bannerKind === 'weapon'
     ? activeRules.id === 'star-rail-character' ? 'Light cone' : 'Weapon'
@@ -1350,7 +1444,8 @@ function App() {
     getRewardImage(name) || (selectedChoice && name === selectedChoice.featuredName ? selectedChoice.imageUrl : '') || findEntry(catalog.units, name)?.i || ''
   const stageIcon = selectedChoice?.imageUrl || iconFor(activeRules.featuredPool[0] ?? '') || ''
   const stageSplash = selectedChoice?.art || selectedChoice?.portrait || (stageIcon ? splashUrl(stageIcon) : '')
-  const rosterFeatured = activeRules.featuredPool.length > 0 ? activeRules.featuredPool : [activeRules.featuredName]
+  const rosterFeatured = chronicledPath.length > 0 ? [pathTarget]
+    : activeRules.featuredPool.length > 0 ? activeRules.featuredPool : [activeRules.featuredName]
   const selectedLiveBanner = activeGame ? liveByGame[activeGame]?.find((banner) => banner.id === selectedBannerId) : undefined
   const hasRateUpFour = activeRules.fourStarPool.length > 0
   // Rarity tiers in the game's character database, highest first (e.g. Arknights 6, 5, 4).
@@ -1467,8 +1562,28 @@ function App() {
             </div>
             <p className="odds-line">
               Next pull: <b>{formatPercent(nextFiveChance)}</b> {rarityName(5)} · <b>{formatPercent(nextFourChance)}</b> {rarityName(4)} ·{' '}
-              {guaranteed ? <b className="guaranteed">Next {rarityName(5)} is guaranteed featured</b> : <>Rate-up <b>{activeRules.guaranteeRate}%</b>{activeRules.hasGuarantee ? ', guaranteed after a loss' : ''}</>}
+              {guaranteed ? <b className="guaranteed">Next {rarityName(5)} is guaranteed featured</b> : <>Rate-up <b>{activeRules.radiance ? '~55' : activeRules.guaranteeRate}%</b>{activeRules.hasGuarantee ? ', guaranteed after a loss' : ''}</>}
             </p>
+            {activeRules.radiance && (
+              <p className="odds-line radiance">
+                Capturing Radiance: lost 50/50 streak <b>{lossStreak}/3</b>{lossStreak >= 3 ? ' · next 50/50 is a guaranteed win' : ''}
+              </p>
+            )}
+            {!!activeRules.sparkAt && (
+              <div className="meter-row spark">
+                <span>Spark</span>
+                <div className="bar" aria-hidden="true"><i style={{ width: `${clamp((sparkCount / activeRules.sparkAt) * 100, 0, 100)}%` }} /></div>
+                <strong>{sparkCount}<small>/{activeRules.sparkAt}</small></strong>
+              </div>
+            )}
+            {chronicledPath.length > 1 && (
+              <label className="chronicled-path">
+                <span>Chronicled path</span>
+                <select value={pathTarget} onChange={(event) => { setChronicledTarget(event.target.value); resetSession() }}>
+                  {chronicledPath.map((name) => <option key={name} value={name}>{name}</option>)}
+                </select>
+              </label>
+            )}
           </div>
 
           <div className="pulls">
@@ -1628,15 +1743,30 @@ function App() {
                     )}
                   </div>
                   <span className="result-rarity">{rarityName(result.rarity)}</span>
-                  <strong>{result.name}</strong>
+                  <strong>{result.name}{result.copies ? <em className="copies">{copiesLabel(activeRules.id, unitKind, result.copies)}</em> : null}</strong>
                   <small>
                     #{result.number}
-                    {result.rarity === 5 ? ` · pity ${result.pityAt}` : ''}
+                    {result.spark ? ' · spark' : result.rarity === 5 ? ` · pity ${result.pityAt}` : ''}
+                    {result.radiance ? ' · Capturing Radiance!' : ''}
                     {result.rarity === 5 && !result.featured ? ' · lost rate-up' : ''}
                   </small>
                 </li>
               ))}
             </ol>
+          )}
+          {collection.length > 0 && (
+            <div className="collection">
+              <h3>Obtained this session</h3>
+              <ul>
+                {collection.map(([name, count]) => (
+                  <li key={name} title={`${count} cop${count === 1 ? 'y' : 'ies'}`}>
+                    <span className="roster-icon">{iconFor(name) ? <img src={iconFor(name)} alt="" loading="lazy" onError={(event) => { event.currentTarget.hidden = true }} /> : name.slice(0, 1)}</span>
+                    <span>{name}</span>
+                    <b>{copiesLabel(activeRules.id, unitKind, count)}</b>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
         </section>
 

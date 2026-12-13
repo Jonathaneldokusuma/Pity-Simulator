@@ -644,3 +644,122 @@ tr.r4 td:nth-child(3) { color: var(--purple); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---- Layout v3: main column + side roster ---- */
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 20px;
+  align-items: start;
+}
+
+.col-main { display: grid; gap: 16px; }
+.col-main > * { margin-top: 0; }
+.col-side { display: grid; gap: 16px; position: sticky; top: 16px; }
+.col-side .card { margin: 0; }
+
+/* Game tabs show a character face */
+.game-mark { overflow: hidden; border-radius: 50%; box-shadow: 0 0 0 2px var(--tab); }
+.game-mark img { width: 100%; height: 100%; object-fit: cover; }
+
+/* Stage with splash art */
+.stage { margin-top: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); padding: 0; min-height: 380px; align-items: stretch; }
+.stage-info { padding: clamp(20px, 3vw, 36px) clamp(20px, 3vw, 36px) clamp(20px, 3vw, 36px) 0; align-self: center; }
+.stage-art { max-height: none; aspect-ratio: auto; height: 100%; min-height: 300px; overflow: hidden; }
+.stage-art::before { inset: 12% 10%; }
+.stage-art[data-splash='true']::before { display: none; }
+
+.stage-splash {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  -webkit-mask-image: linear-gradient(90deg, #000 60%, transparent);
+  mask-image: linear-gradient(90deg, #000 60%, transparent);
+  animation: fade 500ms ease both;
+}
+
+.stage-portrait { width: 62%; height: auto; aspect-ratio: 1; border-radius: 50%; object-fit: cover; }
+.stage-portrait[data-character='false'] { border-radius: 0; object-fit: contain; }
+
+@keyframes fade { from { opacity: 0; transform: scale(1.03); } }
+
+/* Category tabs */
+.cats {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+}
+
+.cats button {
+  flex: 1 0 auto;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--soft);
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cats button:hover { color: var(--ink); }
+.cats button.active { background: var(--glow); color: #0b0f1a; }
+
+/* Tidier picker cards: fixed height, one line each */
+.picker { margin-top: 0; }
+.choices { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); }
+.choice { grid-template-rows: auto auto; height: 62px; }
+.choice img { grid-row: 1 / span 2; }
+.choice-meta { display: flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; }
+.choice-meta .tag { font-size: 0.62rem; padding: 0 5px; }
+
+/* Roster */
+.roster-group + .roster-group { margin-top: 14px; }
+.roster-group h3 { margin: 0 0 8px; font-size: 0.78rem; font-weight: 700; color: var(--soft); }
+.roster-group ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.roster-group li { display: flex; align-items: center; gap: 10px; }
+
+.roster-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.06);
+  font-weight: 800;
+  color: var(--soft);
+}
+
+.roster-icon img { width: 100%; height: 100%; object-fit: cover; }
+.roster-name { font-size: 0.9rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.roster-group.r5 .roster-icon { box-shadow: 0 0 0 2px var(--gold); }
+.roster-group.r5 .roster-name { color: var(--gold); }
+.roster-group.r4 .roster-icon { box-shadow: 0 0 0 2px var(--purple); }
+.roster-group.std ul { grid-template-columns: 1fr 1fr; }
+.roster-group.std .roster-icon { width: 28px; height: 28px; font-size: 0.75rem; }
+.roster-group.std .roster-name { font-size: 0.82rem; color: var(--soft); }
+.roster-rates { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 0.78rem; color: var(--soft); }
+
+.results, .rules, .history { margin-top: 0; }
+
+@media (max-width: 1080px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .col-side { position: static; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+}
+
+@media (max-width: 860px) {
+  .stage { grid-template-columns: minmax(0, 1fr); }
+  .stage-art { min-height: 260px; max-width: none; }
+  .stage-splash { -webkit-mask-image: linear-gradient(180deg, #000 65%, transparent); mask-image: linear-gradient(180deg, #000 65%, transparent); }
+  .stage-info { padding: 0 20px 24px; }
+}

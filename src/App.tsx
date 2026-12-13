@@ -8,6 +8,7 @@ import {
   ExternalLink,
   LoaderCircle,
   RotateCcw,
+  Target,
   Settings2,
   Sparkles,
   Ticket,
@@ -18,7 +19,7 @@ import { sourcedCharacterBanners, sourcedWeaponBanners } from './genshinHistory'
 import { starRailCharacterRecords, starRailWeaponRecords } from './starRailHistory'
 import { starRailCharacterImages, starRailRewardImages } from './starRailAssets'
 import { wuwaCharacterRecords, wuwaWeaponRecords } from './wuwaHistory'
-import { fetchLiveBanners, isUpcoming, loadSnapshot, presetToGame, versionLabel } from './liveBanners'
+import { coverFor, fetchLiveBanners, isUpcoming, loadSnapshot, presetToGame, splashUrl, versionLabel } from './liveBanners'
 import type { LiveBanner, LiveGame } from './liveBanners'
 
 type BannerRules = {
@@ -350,6 +351,62 @@ presets[0].short = 'GI'
 presets[1].short = 'HSR'
 presets[2].short = 'ZZZ'
 presets[3].short = 'WW'
+
+// Banner categories per game. 'character'/'weapon' list real banners;
+// 'pool' is a permanent banner with its own pool and rules.
+type BannerCategory = {
+  id: string
+  label: string
+  kind: 'character' | 'weapon' | 'pool'
+  overrides?: Partial<BannerRules>
+}
+
+const standardCategory = (label = 'Standard'): BannerCategory => ({
+  id: 'standard', label, kind: 'pool',
+  overrides: { banner: `${label} banner`, guaranteeRate: 100, hasGuarantee: false },
+})
+
+const categoriesByPreset: Record<string, BannerCategory[]> = {
+  'genshin-character': [
+    { id: 'character', label: 'Character Event', kind: 'character' },
+    { id: 'weapon', label: 'Weapon', kind: 'weapon', overrides: { baseFiveRate: 0.7, softPityStart: 63, hardPity: 80, baseFourRate: 6, guaranteeRate: 75 } },
+    { id: 'chronicled', label: 'Chronicled', kind: 'pool', overrides: { banner: 'Chronicled Wish', featuredName: 'Chosen 5★', featuredPool: ['Chosen 5★'], guaranteeRate: 50 } },
+    standardCategory('Standard'),
+  ],
+  'star-rail-character': [
+    { id: 'character', label: 'Character Warp', kind: 'character' },
+    { id: 'weapon', label: 'Light Cone', kind: 'weapon', overrides: { baseFiveRate: 0.8, softPityStart: 66, hardPity: 80, baseFourRate: 6.6, guaranteeRate: 75 } },
+    standardCategory('Stellar Warp'),
+  ],
+  'zenless-signal': [
+    { id: 'character', label: 'Exclusive Channel', kind: 'character' },
+    { id: 'w-engine', label: 'W-Engine', kind: 'pool', overrides: { banner: 'W-Engine Channel', featuredName: 'Signature S-rank W-Engine', featuredPool: ['Signature S-rank W-Engine'], offBannerPool: ['Standard S-rank W-Engine'], baseFiveRate: 1, softPityStart: 65, hardPity: 80, baseFourRate: 15, guaranteeRate: 75 } },
+    { id: 'bangboo', label: 'Bangboo', kind: 'pool', overrides: { banner: 'Bangboo Channel', featuredName: 'Featured S-rank Bangboo', featuredPool: ['Featured S-rank Bangboo'], baseFiveRate: 2, softPityStart: 80, hardPity: 80, baseFourRate: 15, guaranteeRate: 100, hasGuarantee: false, currencyName: 'Boopon', pullCost: 1 } },
+    standardCategory('Stable Channel'),
+  ],
+  'wuwa-convene': [
+    { id: 'character', label: 'Resonator', kind: 'character' },
+    { id: 'weapon', label: 'Weapon', kind: 'weapon', overrides: { softPityStart: 66, hardPity: 80, guaranteeRate: 100, hasGuarantee: false } },
+    standardCategory('Standard'),
+  ],
+  arknights: [
+    { id: 'character', label: 'Headhunting', kind: 'character' },
+    { id: 'limited', label: 'Limited', kind: 'character', overrides: { banner: 'Limited Headhunting', guaranteeRate: 70 } },
+    standardCategory('Standard'),
+  ],
+  fgo: [
+    { id: 'character', label: 'Pick-up', kind: 'character' },
+    { id: 'ce', label: 'Craft Essence', kind: 'pool', overrides: { banner: 'CE Pick-up', featuredName: 'Pick-up 5★ CE', featuredPool: ['Pick-up 5★ CE'], guaranteeRate: 70, baseFiveRate: 4, softPityStart: 330, hardPity: 330 } },
+    standardCategory('Story'),
+  ],
+}
+
+function categoriesFor(presetId: string): BannerCategory[] {
+  if (presetId === 'custom') return []
+  return categoriesByPreset[presetId] ?? [{ id: 'character', label: 'Limited', kind: 'character' }, standardCategory('Standard')]
+}
+
+const rateKeys = ['baseFiveRate', 'softPityStart', 'hardPity', 'baseFourRate', 'hardFourPity', 'guaranteeRate', 'hasGuarantee', 'currencyName', 'pullCost', 'offBannerPool', 'offBannerName'] as const
 
 const customPreset: BannerRules = {
   id: 'custom',
@@ -704,6 +761,9 @@ function App() {
   )
   const [genshinReleaseVersions, setGenshinReleaseVersions] = useState<Map<string, string>>(new Map())
   const [selectedWishType, setSelectedWishType] = useState<'character' | 'weapon'>('character')
+  const [selectedCategoryId, setSelectedCategoryId] = useState('character')
+  const activeCategories = categoriesFor(selectedPresetId)
+  const activeCategory = activeCategories.find((category) => category.id === selectedCategoryId) ?? activeCategories[0]
   const [sourceState, setSourceState] = useState<'idle' | 'loading' | 'loaded' | 'error'>('idle')
   const [sourceMessage, setSourceMessage] = useState('')
   const [liveByGame, setLiveByGame] = useState<Partial<Record<LiveGame, LiveBanner[]>>>({})
@@ -738,7 +798,7 @@ function App() {
 
   // When a game's banner list arrives, select its latest released banner.
   useEffect(() => {
-    if (!activeGame || selectedWishType !== 'character' || selectedBannerVersion !== 'All versions') return
+    if (!activeGame || selectedWishType !== 'character' || selectedBannerVersion !== 'All versions' || activeCategory?.kind === 'pool') return
     const choices = characterChoicesFor(selectedPresetId)
     if (choices.length > 0 && !choices.some((choice) => choice.id === selectedBannerId)) {
       selectBanner(choices.find((choice) => !isUpcoming(choice)) ?? choices[0], 'character')
@@ -757,6 +817,8 @@ function App() {
   }
 
   const activeRules = useMemo(() => normalizeRules(rules), [rules])
+  const rulesIdRef = useRef(rules.id)
+  useEffect(() => { rulesIdRef.current = rules.id }, [rules.id])
   const currencyAsset = currencyAssetByPreset[activeRules.id]
   const nextFiveChance = useMemo(
     () => getFiveStarChance(activeRules, pity5),
@@ -777,11 +839,11 @@ function App() {
   const featuredRate =
     totals.fiveStars > 0 ? formatPercent((totals.featured / totals.fiveStars) * 100) : '-'
   const activeImageUrl = activeRules.imageUrl || '/summon-prism.svg'
-  const activeBannerChoices = activeRules.id === 'genshin-character' || activeRules.id === 'star-rail-character' || activeRules.id === 'wuwa-convene'
-    ? selectedWishType === 'character'
-      ? characterChoicesFor(activeRules.id)
-      : weaponChoicesByPreset[activeRules.id] ?? []
-    : characterChoicesFor(activeRules.id)
+  const activeBannerChoices = activeCategory?.kind === 'pool'
+    ? []
+    : selectedWishType === 'weapon'
+      ? weaponChoicesByPreset[activeRules.id] ?? []
+      : characterChoicesFor(activeRules.id)
   const bannerVersions = activeRules.id === 'genshin-character'
     ? ['All versions', ...Array.from(new Set([...genshinVersions, ...activeBannerChoices.map((choice) => choice.version)])).sort(sortVersions)]
     : ['All versions', ...Array.from(new Set(activeBannerChoices.map((choice) => choice.version))).sort(sortVersions)]
@@ -824,6 +886,41 @@ function App() {
     } else setSelectedBannerId('')
     setSelectedBannerVersion('All versions')
     setSelectedWishType('character')
+    setSelectedCategoryId('character')
+  }
+
+  function selectCategory(category: BannerCategory) {
+    const preset = presets.find((item) => item.id === selectedPresetId)
+    if (!preset) return
+    setSelectedCategoryId(category.id)
+    setSelectedBannerVersion('All versions')
+    setBannerQuery('')
+    const base = Object.fromEntries(rateKeys.map((key) => [key, preset[key]])) as Partial<BannerRules>
+    if (category.kind === 'pool') {
+      const standardPool = preset.offBannerPool.length > 0 ? preset.offBannerPool : [preset.offBannerName]
+      setSelectedWishType('character')
+      setSelectedBannerId('')
+      setRules((current) => ({
+        ...current,
+        ...base,
+        bannerKind: 'character',
+        featuredName: preset.offBannerName,
+        featuredPool: standardPool,
+        fourStarPool: preset.fourStarPool,
+        imageUrl: defaultCharacterAsset,
+        bannerVersion: undefined,
+        ...category.overrides,
+      }))
+      resetSession()
+      return
+    }
+    const wishType = category.kind
+    setSelectedWishType(wishType)
+    const choices = wishType === 'character' ? characterChoicesFor(preset.id) : weaponChoicesByPreset[preset.id] ?? []
+    const first = choices.find((choice) => !isUpcoming(choice)) ?? choices[0]
+    setRules((current) => ({ ...current, ...base, ...category.overrides }))
+    if (first) selectBanner(first, wishType)
+    else resetSession()
   }
 
   function selectCustomPreset() {
@@ -1006,7 +1103,7 @@ function App() {
       })
       setGenshinReleaseVersions(releaseMap)
 
-      setRules((current) => ({
+      setRules((current) => current.id !== 'genshin-character' || selectedWishType !== 'character' ? current : ({
         ...current,
         banner: `${characterBanners[0].name} Banner`,
         featuredName: characterBanners[0].featuredName,
@@ -1016,7 +1113,7 @@ function App() {
         bannerVersion: characterBanners[0].version,
       }))
       setLiveGenshinBanners(characterBanners)
-      setSelectedBannerId(characterBanners[0].id)
+      setSelectedBannerId((current) => rulesIdRef.current === 'genshin-character' && selectedWishType === 'character' ? characterBanners[0].id : current)
       setSourceState('loaded')
       setSourceMessage(`Loaded ${characterBanners.length} patch banner records with metadata.`)
     } catch {
@@ -1192,7 +1289,13 @@ function App() {
   const kindLabel = activeRules.bannerKind === 'weapon'
     ? activeRules.id === 'star-rail-character' ? 'Light cone' : 'Weapon'
     : 'Character'
-  const hasWeaponBanners = Boolean(weaponChoicesByPreset[activeRules.id])
+  const iconFor = (name: string) =>
+    getRewardImage(name) || (selectedChoice && name === selectedChoice.featuredName ? selectedChoice.imageUrl : '')
+  const stageIcon = selectedChoice?.imageUrl || iconFor(activeRules.featuredPool[0] ?? '') || ''
+  const stageSplash = stageIcon ? splashUrl(stageIcon) : ''
+  const rosterFeatured = activeRules.featuredPool.length > 0 ? activeRules.featuredPool : [activeRules.featuredName]
+  const rosterFour = (activeRules.fourStarPool.length > 0 ? activeRules.fourStarPool : activePreset?.fourStarPool ?? []).slice(0, 8)
+  const rosterStandard = (activeRules.offBannerPool.length > 0 ? activeRules.offBannerPool : [activeRules.offBannerName]).slice(0, 12)
 
   return (
     <main className="app" data-game={selectedPresetId} style={themeStyle}>
@@ -1222,7 +1325,11 @@ function App() {
             style={{ '--tab': preset.accent } as CSSProperties}
             onClick={() => selectPreset(preset)}
           >
-            <span className="game-mark" aria-hidden="true">{preset.short ?? preset.game.slice(0, 2)}</span>
+            <span className="game-mark" aria-hidden="true">
+              {coverFor(preset.id)
+                ? <img src={coverFor(preset.id)} alt="" loading="lazy" />
+                : preset.short ?? preset.game.slice(0, 2)}
+            </span>
             <span className="game-name">{preset.game}</span>
             {preset.status && <span className={`game-flag ${preset.status}`}>{preset.status === 'new' ? 'New' : 'Upcoming'}</span>}
           </button>
@@ -1238,24 +1345,37 @@ function App() {
         </button>
       </nav>
 
+      <div className="layout">
+      <div className="col-main">
       <section className="stage" aria-labelledby="summon-heading">
-        <div className="stage-art">
-          {(selectedChoice?.imageUrls ?? [activeImageUrl]).map((imageUrl, index) => (
+        <div className="stage-art" data-splash={stageSplash ? 'true' : 'false'}>
+          {stageSplash ? (
+            <img
+              className="stage-splash"
+              key={stageSplash}
+              src={stageSplash}
+              alt=""
+              onError={(event) => {
+                event.currentTarget.src = stageIcon
+                event.currentTarget.className = 'stage-portrait'
+              }}
+            />
+          ) : (
             <img
               className="stage-portrait"
-              key={`${imageUrl}-${index}`}
-              src={imageUrl}
+              key={stageIcon || activeImageUrl}
+              src={stageIcon || activeImageUrl}
               alt=""
-              data-character={imageUrl !== defaultCharacterAsset ? 'true' : 'false'}
+              data-character={(stageIcon || activeImageUrl) !== defaultCharacterAsset ? 'true' : 'false'}
               onError={handleImageFallback}
             />
-          ))}
+          )}
         </div>
 
         <div className="stage-info">
           <p className="stage-game">
             {activeRules.game}
-            <span>{activeRules.banner.endsWith(' Banner') ? kindLabel : activeRules.banner}</span>
+            <span>{activeCategory?.label ?? kindLabel}</span>
           </p>
           <h1 id="summon-heading">{selectedChoice?.name ?? activeRules.featuredName}</h1>
           <p className="stage-meta">
@@ -1303,30 +1423,26 @@ function App() {
         </div>
       </section>
 
+      {activeCategories.length > 0 && (
+        <div className="cats" role="tablist" aria-label="Banner category">
+          {activeCategories.map((category) => (
+            <button
+              key={category.id}
+              type="button"
+              role="tab"
+              aria-selected={activeCategory?.id === category.id}
+              className={activeCategory?.id === category.id ? 'active' : ''}
+              onClick={() => selectCategory(category)}
+            >
+              {category.label}
+            </button>
+          ))}
+        </div>
+      )}
+
       <section className="picker" aria-label="Choose a banner">
         <div className="picker-bar">
-          <h2>Banners</h2>
-          {hasWeaponBanners && (
-            <div className="seg" role="tablist" aria-label="Banner type">
-              {(['character', 'weapon'] as const).map((wishType) => (
-                <button
-                  className={selectedWishType === wishType ? 'active' : ''}
-                  key={wishType}
-                  type="button"
-                  onClick={() => {
-                    setSelectedWishType(wishType)
-                    setSelectedBannerVersion('All versions')
-                    const choices = wishType === 'character'
-                      ? characterChoicesFor(activeRules.id)
-                      : weaponChoicesByPreset[activeRules.id] ?? []
-                    if (choices[0]) selectBanner(choices[0], wishType)
-                  }}
-                >
-                  {wishType === 'character' ? 'Characters' : activeRules.id === 'star-rail-character' ? 'Light cones' : 'Weapons'}
-                </button>
-              ))}
-            </div>
-          )}
+          <h2>{activeCategory?.kind === 'pool' ? activeCategory.label : 'Banners'}</h2>
           <input
             id="banner-search"
             className="search"
@@ -1345,6 +1461,7 @@ function App() {
           <div className="choices">
             {shownChoices.map((choice) => (
               <button
+                title={choice.name}
                 className={`choice ${selectedBannerId === choice.id ? 'active' : ''}`}
                 key={choice.id}
                 type="button"
@@ -1353,20 +1470,18 @@ function App() {
                 <img src={choice.imageUrl} alt="" loading="lazy" onError={handleImageFallback} />
                 <span className="choice-name">{choice.name}</span>
                 <span className="choice-meta">
+                  {isUpcoming(choice) && <span className="tag soon">Soon</span>}
+                  {choice.isCollab && <span className="tag collab">Collab</span>}
                   {versionLabel(choice.version)}{choice.phase ? ` · P${choice.phase}` : ''}
                 </span>
-                {(isUpcoming(choice) || choice.isCollab) && (
-                  <span className="choice-tags">
-                    {isUpcoming(choice) && <span className="tag soon">Soon</span>}
-                    {choice.isCollab && <span className="tag collab">Collab</span>}
-                  </span>
-                )}
               </button>
             ))}
           </div>
         ) : (
           <p className="picker-empty">
-            {normalizedQuery
+            {activeCategory?.kind === 'pool'
+              ? `${activeCategory.label} is a permanent banner. Its pool is listed in the roster.`
+              : normalizedQuery
               ? `No banner matches "${bannerQuery}".`
               : activeGame && !activeGameLoaded
                 ? 'Loading banner history…'
@@ -1403,7 +1518,6 @@ function App() {
         </div>
       </section>
 
-      <div className="split">
         <section className="card results" aria-labelledby="results-heading">
           <div className="card-head">
             <Crown size={18} aria-hidden="true" />
@@ -1443,27 +1557,6 @@ function App() {
           )}
         </section>
 
-        <section className="card stats" aria-labelledby="stats-heading">
-          <div className="card-head">
-            <BarChart3 size={18} aria-hidden="true" />
-            <h2 id="stats-heading">This session</h2>
-          </div>
-          <dl className="stat-list">
-            <div><dt>Pulls</dt><dd>{numberFormatter.format(totals.pulls)}</dd></div>
-            <div><dt>{rarityName(5)} pulled</dt><dd>{numberFormatter.format(totals.fiveStars)}</dd></div>
-            <div><dt>Featured</dt><dd>{numberFormatter.format(totals.featured)}</dd></div>
-            <div><dt>Lost rate-up</dt><dd>{numberFormatter.format(totals.lostRateUps)}</dd></div>
-            <div><dt>Avg pulls per {rarityName(5)}</dt><dd>{averagePullsPerFive}</dd></div>
-            <div><dt>Featured rate</dt><dd>{featuredRate}</dd></div>
-            <div><dt>Longest dry streak</dt><dd>{totals.longestDry}</dd></div>
-          </dl>
-          <div className="spent">
-            {currencyAsset ? <img className="cur" src={currencyAsset} alt="" /> : <Ticket size={18} aria-hidden="true" />}
-            <strong>{numberFormatter.format(totals.spent)}</strong>
-            <span>{activeRules.currencyName} spent</span>
-          </div>
-        </section>
-      </div>
 
       <details className="card rules">
         <summary>
@@ -1539,6 +1632,62 @@ function App() {
           </div>
         </section>
       )}
+
+      </div>
+
+      <aside className="col-side">
+        <section className="card roster" aria-labelledby="roster-heading">
+          <div className="card-head">
+            <Target size={18} aria-hidden="true" />
+            <h2 id="roster-heading">Banner roster</h2>
+          </div>
+          {([
+            ['Featured ' + rarityName(5), rosterFeatured, 'r5'],
+            [activeRules.fourStarPool.length > 0 ? 'Rate-up ' + rarityName(4) : rarityName(4) + ' pool', rosterFour, 'r4'],
+            [activeCategory?.kind === 'pool' ? 'Also in pool' : 'Standard ' + rarityName(5) + ' (lose rate-up)', activeCategory?.kind === 'pool' ? [] : rosterStandard, 'std'],
+          ] as [string, string[], string][]).filter(([, names]) => names.length > 0).map(([title, names, tone]) => (
+            <div className={`roster-group ${tone}`} key={title}>
+              <h3>{title}</h3>
+              <ul>
+                {names.map((name) => (
+                  <li key={name}>
+                    <span className="roster-icon">
+                      {iconFor(name) ? <img src={iconFor(name)} alt="" loading="lazy" onError={(event) => { event.currentTarget.hidden = true }} /> : name.slice(0, 1)}
+                    </span>
+                    <span className="roster-name">{name}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+          <p className="roster-rates">
+            {rarityName(5)} {activeRules.baseFiveRate}% · soft pity {activeRules.softPityStart} · hard {activeRules.hardPity}
+            {activeRules.guaranteeRate < 100 ? ` · rate-up ${activeRules.guaranteeRate}%` : ''}
+          </p>
+        </section>
+
+        <section className="card stats" aria-labelledby="stats-heading">
+          <div className="card-head">
+            <BarChart3 size={18} aria-hidden="true" />
+            <h2 id="stats-heading">This session</h2>
+          </div>
+          <dl className="stat-list">
+            <div><dt>Pulls</dt><dd>{numberFormatter.format(totals.pulls)}</dd></div>
+            <div><dt>{rarityName(5)} pulled</dt><dd>{numberFormatter.format(totals.fiveStars)}</dd></div>
+            <div><dt>Featured</dt><dd>{numberFormatter.format(totals.featured)}</dd></div>
+            <div><dt>Lost rate-up</dt><dd>{numberFormatter.format(totals.lostRateUps)}</dd></div>
+            <div><dt>Avg pulls per {rarityName(5)}</dt><dd>{averagePullsPerFive}</dd></div>
+            <div><dt>Featured rate</dt><dd>{featuredRate}</dd></div>
+            <div><dt>Longest dry streak</dt><dd>{totals.longestDry}</dd></div>
+          </dl>
+          <div className="spent">
+            {currencyAsset ? <img className="cur" src={currencyAsset} alt="" /> : <Ticket size={18} aria-hidden="true" />}
+            <strong>{numberFormatter.format(totals.spent)}</strong>
+            <span>{activeRules.currencyName} spent</span>
+          </div>
+        </section>
+      </aside>
+      </div>
 
       <footer className="foot">
         Fan-made simulator. Not affiliated with any game publisher. Banner history from{' '}

@@ -1,3 +1,5 @@
+import gameCovers from './data/gameCovers.json'
+
 export type LiveBanner = {
   id: string
   name: string
@@ -62,4 +64,28 @@ export function versionLabel(version: string) {
   const month = /^(\d{4})\.(\d{2})$/.exec(version)
   if (month) return monthFormat.format(Date.UTC(Number(month[1]), Number(month[2]) - 1, 1))
   return version === 'All versions' ? version : `Patch ${version}`
+}
+
+
+export function coverFor(presetId: string): string {
+  const game = presetToGame[presetId]
+  return game ? (gameCovers as Record<string, string>)[game] ?? '' : ''
+}
+
+/**
+ * Maps a small character icon to full-size art when the host has it.
+ * Returns '' when no larger art is known (the icon is used instead).
+ */
+export function splashUrl(iconUrl: string): string {
+  const rules: [RegExp, string][] = [
+    [/^https:\/\/enka\.network\/ui\/UI_AvatarIcon_(\w+)\.png$/, 'https://enka.network/ui/UI_Gacha_AvatarImg_$1.png'],
+    [/^(https:\/\/cdn\.jsdelivr\.net\/gh\/Mar-7th\/StarRailRes@master)\/icon\/character\/(\d+)\.png$/, '$1/image/character_preview/$2.png'],
+    [/^(https:\/\/www\.starrailbuilds\.com\/hsr-assets\/SpriteOutput\/AvatarRoundIcon\/Avatar)\/(\d+)\.png$/, 'https://cdn.jsdelivr.net/gh/Mar-7th/StarRailRes@master/image/character_preview/$2.png'],
+    [/^https:\/\/enka\.network\/ui\/zzz\/IconRoleCircle(\d+)\.png$/, 'https://enka.network/ui/zzz/IconRole$1.png'],
+    [/^https:\/\/assets\.bannerhistory\.app\/icons\/arknights\/operators\/(char_[\w]+)\.webp$/, 'https://raw.githubusercontent.com/Aceship/Arknight-Images/main/characters/$1_1.png'],
+  ]
+  for (const [pattern, replacement] of rules) {
+    if (pattern.test(iconUrl)) return iconUrl.replace(pattern, replacement)
+  }
+  return ''
 }

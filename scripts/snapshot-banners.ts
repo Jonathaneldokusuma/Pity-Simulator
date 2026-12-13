@@ -18,3 +18,14 @@ for (const [game, slug] of Object.entries(SLUGS)) {
   if (slim.length > 0 && next !== previous) writeFileSync(file, next)
   console.log(game.padEnd(10), response.status, slim.length, slim.length > 0 && next !== previous ? 'updated' : 'unchanged')
 }
+
+// Small cover map (latest released banner icon per game) for the game tabs.
+const covers: Record<string, string> = {}
+for (const game of Object.keys(SLUGS)) {
+  const file = new URL(`../src/data/snapshots/${game}.json`, import.meta.url)
+  if (!existsSync(file)) continue
+  const banners = JSON.parse(readFileSync(file, 'utf8')) as { imageUrl: string; startAt: string }[]
+  const now = new Date().toISOString().slice(0, 10)
+  covers[game] = (banners.find((banner) => banner.imageUrl && banner.startAt.slice(0, 10) <= now) ?? banners[0])?.imageUrl ?? ''
+}
+writeFileSync(new URL('../src/data/gameCovers.json', import.meta.url), JSON.stringify(covers, null, 1))

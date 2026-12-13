@@ -89,6 +89,7 @@ export default handler(async (request) => {
         role: text((body.data as Record<string, unknown> | undefined)?.role, 'Role', 40),
         weapons: list((body.data as Record<string, unknown> | undefined)?.weapons, 'Weapons', 8, 80),
         sets: list((body.data as Record<string, unknown> | undefined)?.sets, 'Sets', 8, 120),
+        extras: list((body.data as Record<string, unknown> | undefined)?.extras, 'Extras', 8, 80),
         mainStats: text((body.data as Record<string, unknown> | undefined)?.mainStats, 'Main stats', 300),
         substats: text((body.data as Record<string, unknown> | undefined)?.substats, 'Substats', 300),
         skills: text((body.data as Record<string, unknown> | undefined)?.skills, 'Skill priority', 300),

@@ -9,7 +9,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 
 /** n: name, i: picture, r: rarity, d: set bonuses as [pieces, effect]. */
 type Entry = { n: string; i: string; r?: number; d?: [string, string][] }
-type Catalog = { units: Entry[]; weapons: Entry[]; sets: Entry[] }
+/** extras: a game-specific fourth list (Endfield weapon essences). */
+type Catalog = { units: Entry[]; weapons: Entry[]; sets: Entry[]; extras?: Entry[] }
 
 const OUT = 'src/data/catalog'
 const UA = { 'user-agent': 'gacha-hub catalog builder (fan site)' }
@@ -231,7 +232,19 @@ async function endfield(): Promise<Catalog> {
     const info = files[0]?.imageinfo?.[0]
     return info ? { ...set, i: info.thumburl ?? info.url } : set
   }))
+  // Weapon essences: one page per type, pictures named Flawless_Essence_<Type>.png.
+  const essenceNames = (await wikiNames(host, 'Essences', /$^/).catch(() => []))
+    .map((entry) => entry.n.replace(/^\w+ Essence: /, '')).filter((name, index, all) => name && all.indexOf(name) === index)
+  const essenceFiles = essenceNames.length
+    ? await wikiQuery(host, { titles: essenceNames.map((name) => `File:Flawless Essence ${name}.png`).join('|'), prop: 'imageinfo', iiprop: 'url', iiurlwidth: '120' }).catch(() => [])
+    : []
+  const essenceIcon = new Map(essenceFiles.map((page) => [page.title.replace(/^File:Flawless Essence /, '').replace(/\.png$/, ''), page.imageinfo?.[0]]))
+  const extras = essenceNames.map((name) => {
+    const info = essenceIcon.get(name)
+    return { n: name, i: info ? info.thumburl ?? info.url : '' }
+  })
   return {
+    extras: byName(extras),
     sets: byName(withIcons),
     units: byName(units.map((unit) => ({ ...unit, r: rarity.get(unit.n.toLowerCase()) ?? rarity.get(unit.n.replace(/ \(.*\)$/, '').toLowerCase()) }))),
     weapons: byName(weapons),
@@ -287,7 +300,7 @@ for (const game of games) {
       for (const unit of fromSnapshot(game).units) if (!known.has(unit.n.toLowerCase())) catalog.units.push(unit)
     }
     // Wiki pictures go through the site's /api/img cache: these wikis block hotlinked images.
-    for (const list of [catalog.units, catalog.weapons, catalog.sets]) {
+    for (const list of [catalog.units, catalog.weapons, catalog.sets, catalog.extras ?? []]) {
       for (const entry of list) if (/^https:\/\/(static\.wikia\.nocookie\.net|endfield\.wiki\.gg|iopwiki\.com)\//.test(entry.i)) entry.i = `/api/img?u=${encodeURIComponent(entry.i)}`
     }
     const json = JSON.stringify(catalog)

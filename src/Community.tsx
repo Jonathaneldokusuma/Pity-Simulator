@@ -107,7 +107,7 @@ function GameStrip({ active, hrefFor, extra }: { active: string; hrefFor: (id: s
 type Member = { name: string; role: string }
 type Guide = {
   id: number; kind: 'build' | 'team'; game: LiveGame; title: string; character: string; members: Member[]
-  data: { role?: string; weapons?: string[]; sets?: string[]; mainStats?: string; substats?: string; skills?: string; alternatives?: string }
+  data: { role?: string; weapons?: string[]; sets?: string[]; extras?: string[]; mainStats?: string; substats?: string; skills?: string; alternatives?: string }
   body: string; score: number; featured: boolean; hidden?: boolean; created_at: string; updated_at: string
   username: string; user_id?: number; my_vote?: number | null
 }
@@ -363,6 +363,7 @@ function GuideView({ id }: { id: number }) {
       {guide.kind === 'build' ? (
         <div className="build-sheet">
           <ItemBlock title={info.weapon || 'Weapons'} items={guide.data.weapons} list={catalog.weapons} />
+          {info.extra && <ItemBlock title={info.extra} items={guide.data.extras} list={catalog.extras ?? []} />}
           <ItemBlock title={info.sets || 'Sets'} items={guide.data.sets} list={catalog.sets} />
           {info.fields.map((entry) => <InfoBlock key={entry.key} title={entry.label} text={guide.data[entry.key]} />)}
         </div>
@@ -453,6 +454,7 @@ function GuideEditor({ kind, game, guide, onClose, onSaved }: { kind: 'build' | 
   const [role, setRole] = useState(guide?.data.role ?? '')
   const [weapons, setWeapons] = useState<string[]>(guide?.data.weapons ?? [])
   const [sets, setSets] = useState<string[]>(guide?.data.sets ?? [])
+  const [extras, setExtras] = useState<string[]>(guide?.data.extras ?? [])
   const [texts, setTexts] = useState<Record<BuildText, string>>({
     mainStats: guide?.data.mainStats ?? '', substats: guide?.data.substats ?? '', skills: guide?.data.skills ?? '',
   })
@@ -473,7 +475,7 @@ function GuideEditor({ kind, game, guide, onClose, onSaved }: { kind: 'build' | 
     setError('')
     try {
       const payload = kind === 'build'
-        ? { title, character: character[0], body, data: { role, weapons, sets, ...texts } }
+        ? { title, character: character[0], body, data: { role, weapons, sets, extras, ...texts } }
         : { title, body, members: members.filter((member) => member.name.trim()), data: { alternatives } }
       const result = await api<{ id: number }>('/api/guides', guide ? { action: 'update', id: guide.id, ...payload } : { action: 'create', kind, game, ...payload })
       onSaved(result.id)
@@ -498,6 +500,9 @@ function GuideEditor({ kind, game, guide, onClose, onSaved }: { kind: 'build' | 
             {info.weapon && (
               <Picker label={info.weapon} list={catalog.weapons} value={weapons} onChange={setWeapons} max={8}
                 placeholder={catalog.weapons.length ? undefined : `Type and press Enter${info.weaponHint ? ` (${info.weaponHint})` : ''}`} />
+            )}
+            {info.extra && (
+              <Picker label={info.extra} list={catalog.extras ?? []} value={extras} onChange={setExtras} max={3} />
             )}
             {info.sets && (
               <Picker label={info.sets} list={catalog.sets} value={sets} onChange={setSets} max={8}

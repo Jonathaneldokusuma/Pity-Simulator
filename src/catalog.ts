@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 
 /** n: name, i: picture, r: rarity, d: set bonuses as [pieces, effect]. */
 export type CatalogEntry = { n: string; i: string; r?: number; d?: [string, string][] }
-export type Catalog = { units: CatalogEntry[]; weapons: CatalogEntry[]; sets: CatalogEntry[] }
+export type Catalog = { units: CatalogEntry[]; weapons: CatalogEntry[]; sets: CatalogEntry[]; extras?: CatalogEntry[] }
 
 const EMPTY: Catalog = { units: [], weapons: [], sets: [] }
 const modules = import.meta.glob<Catalog>('./data/catalog/*.json', { import: 'default' })

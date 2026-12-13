@@ -16,6 +16,8 @@ export type GameInfo = {
   sets: string
   unit: string
   fields: BuildField[]
+  /** A game-specific extra pick list (Endfield weapon essences). */
+  extra?: string
   weaponHint?: string
   setsHint?: string
 }
@@ -45,8 +47,8 @@ export const GAMES: GameInfo[] = [
     fields: [field('mainStats', 'Recommended skill', 'S3 for burst damage, S2 for sustained'), field('skills', 'Mastery priority', 'S3 M3 > S2 M3 > S1 M1'), field('substats', 'Promotion & potential', 'E2 Lv 90 · potential 1 is enough')],
   },
   {
-    id: 'endfield', name: 'Arknights: Endfield', short: 'Endfield', accent: '#f2c94c', unit: 'Operator', weapon: 'Weapons', sets: 'Gear sets',
-    fields: [field('mainStats', 'Gear stats', 'Armor: Strength · Gloves: Crit Rate'), field('substats', 'Weapon essence & substats', 'Main attribute + Crit'), field('skills', 'Skill priority', 'Ultimate > Combo Skill > Battle Skill')],
+    id: 'endfield', name: 'Arknights: Endfield', short: 'Endfield', accent: '#f2c94c', unit: 'Operator', weapon: 'Weapons', sets: 'Gear sets', extra: 'Weapon essences',
+    fields: [field('substats', 'Essence stats', 'Attribute: Agility · Secondary: Crit Rate · Skill: Assault'), field('mainStats', 'Gear stats', 'Armor: Strength · Gloves: Crit Rate'), field('skills', 'Skill priority', 'Ultimate > Combo Skill > Battle Skill')],
   },
   {
     id: 'nte', name: 'Neverness to Everness', short: 'NTE', accent: '#ff5c8a', unit: 'Character', weapon: 'Arcs', sets: 'Gear sets',

@@ -40,7 +40,7 @@ async function genshin(): Promise<Catalog> {
       .map((avatar) => ({ n: avatar.name, i: ui(avatar.icon), r: avatar.rank }))
       .concat([{ n: 'Traveler', i: ui('UI_AvatarIcon_PlayerGirl'), r: 5 }])),
     weapons: byName(Object.values(weapons.data.items).filter((weapon) => weapon.rank >= 3).map((weapon) => ({ n: weapon.name, i: ui(weapon.icon), r: weapon.rank }))),
-    sets: byName(Object.values(relics.data.items).filter((set) => Math.max(...set.levelList) >= 4).map((set) => ({ n: set.name, i: ui(set.icon), r: Math.max(...set.levelList) }))),
+    sets: byName(Object.values(relics.data.items).filter((set) => Math.max(...set.levelList) >= 4).map((set) => ({ n: set.name, i: ui(`reliquary/${set.icon}`), r: Math.max(...set.levelList) }))),
   }
 }
 

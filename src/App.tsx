@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, SyntheticEvent } from 'react'
 import {
   BarChart3,
@@ -10,17 +10,15 @@ import {
   RotateCcw,
   Settings2,
   Sparkles,
-  Target,
   Ticket,
   WandSparkles,
 } from 'lucide-react'
-import './App.css'
-import './theme.css'
+import './styles.css'
 import { sourcedCharacterBanners, sourcedWeaponBanners } from './genshinHistory'
 import { starRailCharacterRecords, starRailWeaponRecords } from './starRailHistory'
 import { starRailCharacterImages, starRailRewardImages } from './starRailAssets'
 import { wuwaCharacterRecords, wuwaWeaponRecords } from './wuwaHistory'
-import { fetchLiveBanners, isUpcoming, presetToGame, snapshotBanners, snapshotUpdatedAt } from './liveBanners'
+import { fetchLiveBanners, isUpcoming, loadSnapshot, presetToGame, versionLabel } from './liveBanners'
 import type { LiveBanner, LiveGame } from './liveBanners'
 
 type BannerRules = {
@@ -48,6 +46,13 @@ type BannerRules = {
   accent: string
   sourceName: string
   sourceUrl: string
+  /** Display names for the top/mid/low rarity, e.g. ['6★', '5★', '4★'] */
+  rarityNames?: [string, string, string]
+  /** Short tag for the game tab */
+  short?: string
+  status?: 'new' | 'upcoming'
+  /** Rules not confirmed from an official rates page */
+  estimated?: boolean
 }
 
 type BannerChoice = {
@@ -76,7 +81,6 @@ type GenshinDbCharacter = {
 }
 
 const defaultCharacterAsset = '/summon-prism.svg'
-const brandLogoAsset = '/gacha-logo.png'
 const genshinPrimogemAsset = '/genshin-primogem.png'
 const currencyAssetByPreset: Record<string, string> = {
   'genshin-character': genshinPrimogemAsset,
@@ -246,6 +250,107 @@ const presets: BannerRules[] = [
   },
 ]
 
+const bannerHistory = (slug: string) => `https://bannerhistory.app/en/${slug}-banners`
+
+const extraPresets: BannerRules[] = [
+  {
+    id: 'arknights', game: 'Arknights', short: 'AK', banner: 'Headhunting', bannerKind: 'character',
+    featuredName: 'Rate-up 6★ operator', offBannerName: 'Standard 6★ operator',
+    featuredPool: [], offBannerPool: ['Exusiai', 'SilverAsh', 'Siege', 'Eyjafjalla', 'Saria', 'Hoshiguma', 'Ifrit', 'Shining', 'Nightingale', 'Angelina', 'Thorns', 'Mudrock'],
+    fourStarPool: ['Texas', 'Lappland', 'Ptilopsis', 'Specter', 'Projekt Red', 'Manticore', 'Liskarm', 'Nearl', 'Platinum', 'Meteorite'],
+    threeStarPool: ['Gravel', 'Myrrh', 'Vermeil', 'Jessica', 'Shirayuki', 'Cutter', 'Gummy', 'Frostleaf'],
+    imageUrl: defaultCharacterAsset, baseFiveRate: 2, softPityStart: 51, hardPity: 99, baseFourRate: 8, hardFourPity: 10,
+    guaranteeRate: 50, hasGuarantee: false, currencyName: 'Orundum', pullCost: 600, accent: '#3b82f6',
+    sourceName: 'BannerHistory', sourceUrl: bannerHistory('arknights'), rarityNames: ['6★', '5★', '4★'],
+  },
+  {
+    id: 'endfield', game: 'Arknights: Endfield', short: 'EF', banner: 'Headhunting', bannerKind: 'character', status: 'new',
+    featuredName: 'Rate-up 6★ operator', offBannerName: 'Standard 6★ operator',
+    featuredPool: [], offBannerPool: [], fourStarPool: ['5★ operator'], threeStarPool: ['4★ operator'],
+    imageUrl: defaultCharacterAsset, baseFiveRate: 0.8, softPityStart: 66, hardPity: 80, baseFourRate: 8, hardFourPity: 10,
+    guaranteeRate: 50, hasGuarantee: false, currencyName: 'Oroberyl', pullCost: 500, accent: '#f2c94c',
+    sourceName: 'BannerHistory', sourceUrl: bannerHistory('endfield'), rarityNames: ['6★', '5★', '4★'], estimated: true,
+  },
+  {
+    id: 'nte', game: 'Neverness to Everness', short: 'NTE', banner: 'Limited Banner', bannerKind: 'character', status: 'new',
+    featuredName: 'Limited S-rank', offBannerName: 'Standard S-rank',
+    featuredPool: [], offBannerPool: [], fourStarPool: ['A-rank character'], threeStarPool: ['B-rank item'],
+    imageUrl: defaultCharacterAsset, baseFiveRate: 0.6, softPityStart: 74, hardPity: 90, baseFourRate: 6, hardFourPity: 10,
+    guaranteeRate: 50, hasGuarantee: true, currencyName: 'Pull', pullCost: 1, accent: '#ff5c8a',
+    sourceName: 'BannerHistory', sourceUrl: bannerHistory('nte'), rarityNames: ['S', 'A', 'B'], estimated: true,
+  },
+  {
+    id: 'blue-archive', game: 'Blue Archive', short: 'BA', banner: 'Pick-up Recruitment', bannerKind: 'character',
+    featuredName: 'Pick-up 3★ student', offBannerName: 'Other 3★ student',
+    featuredPool: [], offBannerPool: [], fourStarPool: ['2★ student'], threeStarPool: ['1★ student'],
+    imageUrl: defaultCharacterAsset, baseFiveRate: 3, softPityStart: 200, hardPity: 200, baseFourRate: 18.5, hardFourPity: 10,
+    guaranteeRate: 23, hasGuarantee: false, currencyName: 'Pyroxene', pullCost: 120, accent: '#38bdf8',
+    sourceName: 'BannerHistory', sourceUrl: bannerHistory('ba'), rarityNames: ['3★', '2★', '1★'],
+  },
+  {
+    id: 'nikke', game: 'Goddess of Victory: NIKKE', short: 'NK', banner: 'Limited Recruit', bannerKind: 'character',
+    featuredName: 'Pick-up SSR Nikke', offBannerName: 'Other SSR Nikke',
+    featuredPool: [], offBannerPool: [], fourStarPool: ['SR Nikke'], threeStarPool: ['R Nikke'],
+    imageUrl: defaultCharacterAsset, baseFiveRate: 4, softPityStart: 200, hardPity: 200, baseFourRate: 43, hardFourPity: 10,
+    guaranteeRate: 50, hasGuarantee: false, currencyName: 'Gem', pullCost: 300, accent: '#ef4444',
+    sourceName: 'BannerHistory', sourceUrl: bannerHistory('nikke'), rarityNames: ['SSR', 'SR', 'R'],
+  },
+  {
+    id: 'fgo', game: 'Fate/Grand Order', short: 'FGO', banner: 'Pick-up Summon', bannerKind: 'character',
+    featuredName: 'Pick-up SSR Servant', offBannerName: 'Other SSR',
+    featuredPool: [], offBannerPool: [], fourStarPool: ['SR Servant / CE'], threeStarPool: ['R Servant / CE'],
+    imageUrl: defaultCharacterAsset, baseFiveRate: 1, softPityStart: 330, hardPity: 330, baseFourRate: 3, hardFourPity: 10,
+    guaranteeRate: 80, hasGuarantee: false, currencyName: 'Saint Quartz', pullCost: 3, accent: '#d4a017',
+    sourceName: 'BannerHistory', sourceUrl: bannerHistory('fgo'), rarityNames: ['SSR', 'SR', 'R'],
+  },
+  {
+    id: 'gf2', game: "Girls' Frontline 2", short: 'GF2', banner: 'Targeted Procurement', bannerKind: 'character',
+    featuredName: 'Rate-up Elite Doll', offBannerName: 'Standard Elite Doll',
+    featuredPool: [], offBannerPool: [], fourStarPool: ['Standard Doll'], threeStarPool: ['Weapon'],
+    imageUrl: defaultCharacterAsset, baseFiveRate: 0.6, softPityStart: 58, hardPity: 80, baseFourRate: 6, hardFourPity: 10,
+    guaranteeRate: 50, hasGuarantee: true, currencyName: 'Collapse Piece', pullCost: 150, accent: '#f97316',
+    sourceName: 'BannerHistory', sourceUrl: bannerHistory('gf2'), rarityNames: ['SSR', 'SR', 'R'], estimated: true,
+  },
+  {
+    id: 'p5x', game: 'Persona 5: The Phantom X', short: 'P5X', banner: 'Limited Contract', bannerKind: 'character',
+    featuredName: 'Limited 5★ Phantom', offBannerName: 'Standard 5★ Phantom',
+    featuredPool: [], offBannerPool: [], fourStarPool: ['4★ Phantom'], threeStarPool: ['3★ item'],
+    imageUrl: defaultCharacterAsset, baseFiveRate: 0.8, softPityStart: 66, hardPity: 80, baseFourRate: 6, hardFourPity: 10,
+    guaranteeRate: 50, hasGuarantee: true, currencyName: 'Meta Jewel', pullCost: 150, accent: '#e11d48',
+    sourceName: 'BannerHistory', sourceUrl: bannerHistory('p5x'), estimated: true,
+  },
+  {
+    id: 'czn', game: 'Chaos Zero Nightmare', short: 'CZN', banner: 'Limited Banner', bannerKind: 'character', status: 'new',
+    featuredName: 'Limited 5★ combatant', offBannerName: 'Standard 5★ combatant',
+    featuredPool: [], offBannerPool: [], fourStarPool: ['4★ combatant'], threeStarPool: ['3★ item'],
+    imageUrl: defaultCharacterAsset, baseFiveRate: 1, softPityStart: 60, hardPity: 70, baseFourRate: 8, hardFourPity: 10,
+    guaranteeRate: 50, hasGuarantee: true, currencyName: 'Pull', pullCost: 1, accent: '#a855f7',
+    sourceName: 'BannerHistory', sourceUrl: bannerHistory('czn'), estimated: true,
+  },
+  {
+    id: 'ananta', game: 'Ananta', short: 'AN', banner: 'Launch banner', bannerKind: 'character', status: 'upcoming',
+    featuredName: 'Launch limited S-rank', offBannerName: 'Standard S-rank',
+    featuredPool: [], offBannerPool: [], fourStarPool: ['A-rank character'], threeStarPool: ['B-rank item'],
+    imageUrl: defaultCharacterAsset, baseFiveRate: 0.6, softPityStart: 74, hardPity: 90, baseFourRate: 6, hardFourPity: 10,
+    guaranteeRate: 50, hasGuarantee: true, currencyName: 'Pull', pullCost: 1, accent: '#22c55e',
+    sourceName: 'Estimated — not released', sourceUrl: 'https://bannerhistory.app/en', rarityNames: ['S', 'A', 'B'], estimated: true,
+  },
+  {
+    id: 'azur-promilia', game: 'Azur Promilia', short: 'AP', banner: 'Launch banner', bannerKind: 'character', status: 'upcoming',
+    featuredName: 'Launch limited 5★', offBannerName: 'Standard 5★',
+    featuredPool: [], offBannerPool: [], fourStarPool: ['4★ character'], threeStarPool: ['3★ item'],
+    imageUrl: defaultCharacterAsset, baseFiveRate: 0.6, softPityStart: 74, hardPity: 90, baseFourRate: 6, hardFourPity: 10,
+    guaranteeRate: 50, hasGuarantee: true, currencyName: 'Pull', pullCost: 1, accent: '#06b6d4',
+    sourceName: 'Estimated — not released', sourceUrl: 'https://bannerhistory.app/en', estimated: true,
+  },
+]
+
+presets.push(...extraPresets)
+presets[0].short = 'GI'
+presets[1].short = 'HSR'
+presets[2].short = 'ZZZ'
+presets[3].short = 'WW'
+
 const customPreset: BannerRules = {
   id: 'custom',
   game: 'Custom Game',
@@ -370,8 +475,12 @@ const wuwaWeaponBanners: BannerChoice[] = wuwaWeaponRecords.map((source) => ({
   featuredFourStars: [],
 }))
 
-const liveChoiceKey = (name: string, version: string) =>
-  `${version}|${name.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/^(kaedehara|sangonomiya)/, '')}`
+// Different sources name some units differently; map them to one key.
+const nameAliases: Record<string, string> = { raidenshogun: 'raiden', kazuha: 'kaedeharakazuha', kokomi: 'sangonomiyakokomi' }
+const liveChoiceKey = (name: string, version: string) => {
+  const key = name.toLowerCase().replace(/[^a-z0-9]/g, '')
+  return `${version}|${nameAliases[key] ?? key}`
+}
 
 function liveToChoice(banner: LiveBanner): BannerChoice {
   return {
@@ -543,6 +652,21 @@ function getFourStarChance(rules: BannerRules, pity: number) {
   return pity + 1 >= rules.hardFourPity ? 100 : rules.baseFourRate
 }
 
+function splitList(value: string) {
+  return value.split(',').map((item) => item.trim()).filter(Boolean)
+}
+
+/** Pity gauge: a ring that fills toward hard pity, with a spark at the end. */
+function PityLogo() {
+  return (
+    <svg className="logo-mark" viewBox="0 0 40 40" aria-hidden="true">
+      <circle cx="20" cy="20" r="15" fill="none" stroke="currentColor" strokeOpacity="0.22" strokeWidth="5" />
+      <path d="M20 5a15 15 0 1 1-14.3 10.4" fill="none" stroke="var(--glow)" strokeWidth="5" strokeLinecap="round" />
+      <path d="M20 13l1.9 5.1L27 20l-5.1 1.9L20 27l-1.9-5.1L13 20l5.1-1.9z" fill="currentColor" />
+    </svg>
+  )
+}
+
 function resultId(pullNumber: number) {
   return `${pullNumber}-${Math.random().toString(36).slice(2)}`
 }
@@ -550,11 +674,6 @@ function resultId(pullNumber: number) {
 function handleImageFallback(event: SyntheticEvent<HTMLImageElement>) {
   event.currentTarget.dataset.character = 'false'
   event.currentTarget.src = '/summon-prism.svg'
-}
-
-function pickBannerFace(rules: BannerRules) {
-  const pool = rules.featuredPool.length > 0 ? rules.featuredPool : [rules.featuredName]
-  return pool[Math.floor(Math.random() * pool.length)]
 }
 
 function App() {
@@ -587,13 +706,8 @@ function App() {
   const [selectedWishType, setSelectedWishType] = useState<'character' | 'weapon'>('character')
   const [sourceState, setSourceState] = useState<'idle' | 'loading' | 'loaded' | 'error'>('idle')
   const [sourceMessage, setSourceMessage] = useState('')
-  const [liveByGame, setLiveByGame] = useState<Record<LiveGame, LiveBanner[]>>(() => ({
-    genshin: snapshotBanners('genshin'),
-    hsr: snapshotBanners('hsr'),
-    zzz: snapshotBanners('zzz'),
-    wuwa: snapshotBanners('wuwa'),
-  }))
-  const [liveStatus, setLiveStatus] = useState<'snapshot' | 'live'>('snapshot')
+  const [liveByGame, setLiveByGame] = useState<Partial<Record<LiveGame, LiveBanner[]>>>({})
+  const [liveStatus, setLiveStatus] = useState<Partial<Record<LiveGame, 'snapshot' | 'live'>>>({})
   const [bannerQuery, setBannerQuery] = useState('')
 
   useEffect(() => {
@@ -604,17 +718,33 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const activeGame = presetToGame[selectedPresetId]
+  const activeGameLoaded = activeGame ? Boolean(liveByGame[activeGame]) : true
+
+  // Load the active game's bundled snapshot, then try the live feed on top of it.
+  const requestedGames = useRef(new Set<LiveGame>())
   useEffect(() => {
-    const controller = new AbortController()
-    void Promise.allSettled((['genshin', 'hsr', 'zzz', 'wuwa'] as const).map(async (game) => {
-      const banners = await fetchLiveBanners(game, controller.signal)
-      setLiveByGame((current) => ({ ...current, [game]: banners }))
-      return banners
-    })).then((results) => {
-      if (results.some((result) => result.status === 'fulfilled')) setLiveStatus('live')
+    if (!activeGame || requestedGames.current.has(activeGame)) return
+    requestedGames.current.add(activeGame)
+    void loadSnapshot(activeGame).then((banners) => {
+      setLiveByGame((current) => current[activeGame] ? current : { ...current, [activeGame]: banners })
+      setLiveStatus((current) => ({ ...current, [activeGame]: 'snapshot' }))
     })
-    return () => controller.abort()
-  }, [])
+    void fetchLiveBanners(activeGame).then((banners) => {
+      setLiveByGame((current) => ({ ...current, [activeGame]: banners }))
+      setLiveStatus((current) => ({ ...current, [activeGame]: 'live' }))
+    }).catch(() => undefined)
+  }, [activeGame])
+
+  // When a game's banner list arrives, select its latest released banner.
+  useEffect(() => {
+    if (!activeGame || selectedWishType !== 'character' || selectedBannerVersion !== 'All versions') return
+    const choices = characterChoicesFor(selectedPresetId)
+    if (choices.length > 0 && !choices.some((choice) => choice.id === selectedBannerId)) {
+      selectBanner(choices.find((choice) => !isUpcoming(choice)) ?? choices[0], 'character')
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveByGame, selectedPresetId])
 
   function characterChoicesFor(presetId: string): BannerChoice[] {
     const game = presetToGame[presetId]
@@ -623,7 +753,7 @@ function App() {
       : presetId === 'star-rail-character' ? starRailCharacterBanners
         : presetId === 'wuwa-convene' ? wuwaCharacterBanners
           : bannerChoices[presetId] ?? []
-    return game ? mergeLiveChoices(base, liveByGame[game]) : base
+    return game ? mergeLiveChoices(base, liveByGame[game] ?? []) : base
   }
 
   const activeRules = useMemo(() => normalizeRules(rules), [rules])
@@ -647,9 +777,6 @@ function App() {
   const featuredRate =
     totals.fiveStars > 0 ? formatPercent((totals.featured / totals.fiveStars) * 100) : '-'
   const activeImageUrl = activeRules.imageUrl || '/summon-prism.svg'
-  const activeBannerFace = useMemo(() => pickBannerFace(activeRules), [activeRules])
-  const activeFeaturedPool = activeRules.featuredPool.length > 0 ? activeRules.featuredPool : [activeRules.featuredName]
-  const activeOffBannerPool = activeRules.offBannerPool.length > 0 ? activeRules.offBannerPool : [activeRules.offBannerName]
   const activeBannerChoices = activeRules.id === 'genshin-character' || activeRules.id === 'star-rail-character' || activeRules.id === 'wuwa-convene'
     ? selectedWishType === 'character'
       ? characterChoicesFor(activeRules.id)
@@ -757,7 +884,9 @@ function App() {
   }
 
   function getRewardImage(name: string) {
-    const image = genshinImages.get(name.toLowerCase()) || ''
+    const image = genshinImages.get(name.toLowerCase())
+      || (activeGame ? liveByGame[activeGame]?.find((banner) => banner.name === name)?.imageUrl : '')
+      || ''
     return image
       .replace('/icon/light_cone/', '/image/light_cone_portrait/')
       .replace(
@@ -794,7 +923,7 @@ function App() {
       try {
         const banners = await fetchLiveBanners(game)
         setLiveByGame((current) => ({ ...current, [game]: banners }))
-        setLiveStatus('live')
+        setLiveStatus((current) => ({ ...current, [game]: 'live' }))
         setSourceState('loaded')
         setSourceMessage(`Loaded ${banners.length} banner records.`)
       } catch {
@@ -924,7 +1053,7 @@ function App() {
             ? wuwaFourStarPool
           : runRules.id === 'zenless-signal'
             ? zenlessFourStarPool
-          : '4-star reward'
+          : presets.find((preset) => preset.id === runRules.id)?.fourStarPool ?? '4-star reward'
     const fourStarPool = availablePool(runRules.fourStarPool, fourStarFallback)
     const threeStarPool = availablePool(
       runRules.threeStarPool,
@@ -934,7 +1063,7 @@ function App() {
           ? starRailThreeStarPool
           : runRules.id === 'wuwa-convene'
             ? selectedWishType === 'weapon' ? wuwaWeaponThreeStarPool : wuwaThreeStarPool
-          : '3-star reward',
+          : presets.find((preset) => preset.id === runRules.id)?.threeStarPool ?? '3-star reward',
     )
     const limit = stopOnFeatured ? 500 : requestedPulls
     const batch: PullResult[] = []
@@ -954,10 +1083,7 @@ function App() {
       if (hitFiveStar) {
         const pityAt = nextPity5 + 1
         const wasGuaranteed = runRules.hasGuarantee && nextGuaranteed
-        const wonFeatured =
-          wasGuaranteed || !runRules.hasGuarantee
-            ? true
-            : Math.random() * 100 < runRules.guaranteeRate
+        const wonFeatured = wasGuaranteed || Math.random() * 100 < runRules.guaranteeRate
 
         const rewardName = wonFeatured
           ? pickRewardName(featuredPool, runRules.featuredName)
@@ -971,7 +1097,7 @@ function App() {
           pityAt,
           chance: fiveChance,
           guaranteed: wasGuaranteed,
-          imageUrl: getRewardImage(rewardName) || runRules.imageUrl,
+          imageUrl: getRewardImage(rewardName) || (wonFeatured ? runRules.imageUrl : ''),
         })
 
         nextTotals.fiveStars += 1
@@ -1057,587 +1183,259 @@ function App() {
     }
   }
 
-  return (
-    <main className="app-shell" data-game={activeRules.id} style={themeStyle}>
-      <header className="app-header">
-        <div className="brand-lockup">
-          <img className="brand-mark" src={brandLogoAsset} alt="" />
-          <div>
-            <p className="eyebrow">Gacha Lab</p>
-            <h1>Pity Simulator</h1>
-          </div>
-        </div>
+  const rarityNames = activeRules.rarityNames ?? ['5★', '4★', '3★']
+  const rarityName = (rarity: 3 | 4 | 5) => rarityNames[5 - rarity]
+  const activePreset = presets.find((preset) => preset.id === selectedPresetId)
+  const selectedChoice = activeBannerChoices.find((choice) => choice.id === selectedBannerId)
+  const shownChoices = visibleBannerChoices.slice(0, 120)
+  const gameStatus = activeGame ? liveStatus[activeGame] : undefined
+  const kindLabel = activeRules.bannerKind === 'weapon'
+    ? activeRules.id === 'star-rail-character' ? 'Light cone' : 'Weapon'
+    : 'Character'
+  const hasWeaponBanners = Boolean(weaponChoicesByPreset[activeRules.id])
 
-        <div className="header-actions">
-          <button className="button ghost" type="button" onClick={copySummary}>
-            <Copy size={18} aria-hidden="true" />
-            {copied ? 'Copied' : 'Copy Stats'}
+  return (
+    <main className="app" data-game={selectedPresetId} style={themeStyle}>
+      <header className="topbar">
+        <a className="logo" href="/" aria-label="Pity Simulator home">
+          <PityLogo />
+          <span className="wordmark">pity<b>sim</b></span>
+        </a>
+        <div className="top-actions">
+          <button className="btn ghost" type="button" onClick={copySummary}>
+            <Copy size={16} aria-hidden="true" />
+            <span>{copied ? 'Copied' : 'Copy stats'}</span>
           </button>
-          <button className="button ghost" type="button" onClick={resetSession}>
-            <RotateCcw size={18} aria-hidden="true" />
-            Reset
+          <button className="btn ghost" type="button" onClick={resetSession}>
+            <RotateCcw size={16} aria-hidden="true" />
+            <span>Reset</span>
           </button>
         </div>
       </header>
 
-      <div className="dashboard">
-        <section className="panel preset-panel" aria-labelledby="preset-heading">
-          <div className="panel-header">
-            <Ticket size={20} aria-hidden="true" />
-            <h2 id="preset-heading">Game Preset</h2>
-          </div>
+      <nav className="games" aria-label="Choose a game">
+        {presets.map((preset) => (
+          <button
+            className={`game-tab ${selectedPresetId === preset.id ? 'active' : ''}`}
+            key={preset.id}
+            type="button"
+            style={{ '--tab': preset.accent } as CSSProperties}
+            onClick={() => selectPreset(preset)}
+          >
+            <span className="game-mark" aria-hidden="true">{preset.short ?? preset.game.slice(0, 2)}</span>
+            <span className="game-name">{preset.game}</span>
+            {preset.status && <span className={`game-flag ${preset.status}`}>{preset.status === 'new' ? 'New' : 'Upcoming'}</span>}
+          </button>
+        ))}
+        <button
+          className={`game-tab ${selectedPresetId === 'custom' ? 'active' : ''}`}
+          type="button"
+          style={{ '--tab': '#9ca3af' } as CSSProperties}
+          onClick={selectCustomPreset}
+        >
+          <span className="game-mark" aria-hidden="true"><Settings2 size={16} /></span>
+          <span className="game-name">Custom rules</span>
+        </button>
+      </nav>
 
-          <div className="source-card">
-            <div className="source-card-heading">
-              <Database size={18} aria-hidden="true" />
-              <span>
-                <strong>Real data source</strong>
-                <small>{activeRules.sourceName}</small>
-              </span>
+      <section className="stage" aria-labelledby="summon-heading">
+        <div className="stage-art">
+          {(selectedChoice?.imageUrls ?? [activeImageUrl]).map((imageUrl, index) => (
+            <img
+              className="stage-portrait"
+              key={`${imageUrl}-${index}`}
+              src={imageUrl}
+              alt=""
+              data-character={imageUrl !== defaultCharacterAsset ? 'true' : 'false'}
+              onError={handleImageFallback}
+            />
+          ))}
+        </div>
+
+        <div className="stage-info">
+          <p className="stage-game">
+            {activeRules.game}
+            <span>{activeRules.banner.endsWith(' Banner') ? kindLabel : activeRules.banner}</span>
+          </p>
+          <h1 id="summon-heading">{selectedChoice?.name ?? activeRules.featuredName}</h1>
+          <p className="stage-meta">
+            {selectedChoice
+              ? <>{versionLabel(selectedChoice.version)}{selectedChoice.phase ? ` · Phase ${selectedChoice.phase}` : ''}{isUpcoming(selectedChoice) && <span className="tag soon">Upcoming</span>}{selectedChoice.isCollab && <span className="tag collab">Collab</span>}</>
+              : activePreset?.status === 'upcoming'
+                ? 'Not released yet. Simulating with estimated rules.'
+                : activeGame && !activeGameLoaded ? 'Loading banners…' : activeRules.banner}
+          </p>
+
+          <div className="meters">
+            <div className="meter-row">
+              <span>{rarityName(5)} pity</span>
+              <div className="bar" aria-hidden="true"><i style={{ width: `${fivePityProgress}%` }} /></div>
+              <strong>{pity5}<small>/{activeRules.hardPity}</small></strong>
             </div>
-            <a href={activeRules.sourceUrl} target="_blank" rel="noreferrer">
-              View source <ExternalLink size={14} aria-hidden="true" />
-            </a>
-            <button className="button source-button" type="button" onClick={loadLiveSource} disabled={sourceState === 'loading'}>
-              {sourceState === 'loading' ? <LoaderCircle className="spin" size={16} aria-hidden="true" /> : <Database size={16} aria-hidden="true" />}
-              {sourceState === 'loading'
-                ? 'Loading...'
-                : 'Refresh banner data'}
-            </button>
-            {sourceMessage && <small className={`source-message ${sourceState}`}>{sourceMessage}</small>}
-            {presetToGame[activeRules.id] && (
-              <small className={`live-status ${liveStatus}`}>
-                <span className="live-dot" aria-hidden="true" />
-                {liveStatus === 'live' ? 'Live banner feed' : `Banner data from ${new Date(snapshotUpdatedAt).toLocaleDateString()}`} · {liveByGame[presetToGame[activeRules.id]].length} banners via bannerhistory.app
-              </small>
-            )}
+            <div className="meter-row four">
+              <span>{rarityName(4)} pity</span>
+              <div className="bar" aria-hidden="true"><i style={{ width: `${fourPityProgress}%` }} /></div>
+              <strong>{pity4}<small>/{activeRules.hardFourPity}</small></strong>
+            </div>
+            <p className="odds-line">
+              Next pull: <b>{formatPercent(nextFiveChance)}</b> {rarityName(5)} · <b>{formatPercent(nextFourChance)}</b> {rarityName(4)} ·{' '}
+              {guaranteed ? <b className="guaranteed">Next {rarityName(5)} is guaranteed featured</b> : <>Rate-up <b>{activeRules.guaranteeRate}%</b>{activeRules.hasGuarantee ? ', guaranteed after a loss' : ''}</>}
+            </p>
           </div>
 
-          <div className="preset-grid">
-            {presets.map((preset) => (
-              <button
-                className={`preset-option ${selectedPresetId === preset.id ? 'active' : ''}`}
-                key={preset.id}
-                type="button"
-                onClick={() => selectPreset(preset)}
-              >
-                <span
-                  className="preset-swatch"
-                  style={{ backgroundColor: preset.accent }}
-                  aria-hidden="true"
-                />
-                <span>
-                  <strong>{preset.game}</strong>
-                  <small>{preset.banner}</small>
-                </span>
-              </button>
-            ))}
-
-            <button
-              className={`preset-option ${selectedPresetId === 'custom' ? 'active' : ''}`}
-              type="button"
-              onClick={selectCustomPreset}
-            >
-              <span className="preset-swatch custom" aria-hidden="true" />
-              <span>
-                <strong>Custom</strong>
-                <small>Any game rules</small>
-              </span>
+          <div className="pulls">
+            <button className="btn pull" type="button" disabled={!hasVersionBanner} onClick={() => performPulls(1)}>
+              {currencyAsset ? <img className="cur" src={currencyAsset} alt="" /> : <Sparkles size={18} aria-hidden="true" />}
+              <span>Pull ×1</span>
+              <small>{numberFormatter.format(activeRules.pullCost)}</small>
+            </button>
+            <button className="btn pull" type="button" disabled={!hasVersionBanner} onClick={() => performPulls(10)}>
+              {currencyAsset ? <img className="cur" src={currencyAsset} alt="" /> : <Sparkles size={18} aria-hidden="true" />}
+              <span>Pull ×10</span>
+              <small>{numberFormatter.format(activeRules.pullCost * 10)}</small>
+            </button>
+            <button className="btn pull gold" type="button" disabled={!hasVersionBanner} onClick={() => performPulls(1, true)}>
+              <WandSparkles size={18} aria-hidden="true" />
+              <span>Until featured</span>
             </button>
           </div>
-        </section>
+          {activeRules.estimated && <p className="note">Rates are estimates. Change them under Advanced rules.</p>}
+        </div>
+      </section>
 
-        <section className="panel summon-panel" aria-labelledby="summon-heading">
-          {activeBannerChoices.length > 0 && (
-            <div className="banner-picker" aria-label="Choose a banner">
-              <div className="banner-picker-heading">
-                <span className="eyebrow">Choose banner</span>
-                {(activeRules.id === 'genshin-character' || activeRules.id === 'star-rail-character' || activeRules.id === 'wuwa-convene') && <div className="collection-toggle" role="tablist" aria-label="Wish type">
-                  {(['character', 'weapon'] as const).map((wishType) => (
-                    <button
-                      className={selectedWishType === wishType ? 'active' : ''}
-                      key={wishType}
-                      type="button"
-                      onClick={() => {
-                        setSelectedWishType(wishType)
-                        setSelectedBannerVersion('All versions')
-                        const choices = wishType === 'character'
-                          ? characterChoicesFor(activeRules.id)
-                          : weaponChoicesByPreset[activeRules.id] ?? []
-                        if (choices[0]) selectBanner(choices[0], wishType)
-                      }}
-                    >
-                      {wishType === 'character'
-                        ? 'Characters'
-                        : activeRules.id === 'star-rail-character' ? 'Light Cones' : 'Weapons'}
-                    </button>
-                  ))}
-                </div>}
-                <label className="banner-search">
-                  <span>Search</span>
-                  <input
-                    id="banner-search"
-                    type="search"
-                    placeholder="Character name"
-                    value={bannerQuery}
-                    onChange={(event) => setBannerQuery(event.target.value)}
-                  />
-                </label>
-                <label>
-                  <span>Version</span>
-                  <select value={selectedBannerVersion} onChange={(event) => changeBannerVersion(event.target.value)}>
-                    {bannerVersions.map((version) => <option key={version}>{version}</option>)}
-                  </select>
-                </label>
-              </div>
-              <div className="banner-choice-grid">
-                {visibleBannerChoices.map((choice) => (
-                  <button
-                    className={`banner-choice ${selectedBannerId === choice.id ? 'active' : ''} ${choice.isCollab ? 'collab' : ''}`}
-                    key={choice.id}
-                    type="button"
-                    onClick={() => selectBanner(choice)}
-                  >
-                    <img className="banner-choice-thumb" src={choice.imageUrl} alt="" loading="lazy" onError={handleImageFallback} />
-                    <span>{choice.name}</span>
-                    {choice.isCollab && <strong className="collab-label">COLLAB</strong>}
-                    {isUpcoming(choice) && <strong className="upcoming-label">SOON</strong>}
-                    <small>{selectedBannerId === choice.id ? 'Selected' : `Patch ${choice.version} · Phase ${choice.phase ?? '-'}`}</small>
-                    </button>
-                ))}
-                {visibleBannerChoices.length === 0 && (
-                  <p className="banner-empty">{normalizedQuery ? `No banner matches "${bannerQuery}".` : `No sourced phase data for ${selectedBannerVersion} yet. Pulls are disabled until a real banner record is loaded.`}</p>
-                )}
-              </div>
+      <section className="picker" aria-label="Choose a banner">
+        <div className="picker-bar">
+          <h2>Banners</h2>
+          {hasWeaponBanners && (
+            <div className="seg" role="tablist" aria-label="Banner type">
+              {(['character', 'weapon'] as const).map((wishType) => (
+                <button
+                  className={selectedWishType === wishType ? 'active' : ''}
+                  key={wishType}
+                  type="button"
+                  onClick={() => {
+                    setSelectedWishType(wishType)
+                    setSelectedBannerVersion('All versions')
+                    const choices = wishType === 'character'
+                      ? characterChoicesFor(activeRules.id)
+                      : weaponChoicesByPreset[activeRules.id] ?? []
+                    if (choices[0]) selectBanner(choices[0], wishType)
+                  }}
+                >
+                  {wishType === 'character' ? 'Characters' : activeRules.id === 'star-rail-character' ? 'Light cones' : 'Weapons'}
+                </button>
+              ))}
             </div>
           )}
-            <div className="summon-stage">
-              <div className="summon-art-wrap">
-                <div className="banner-badge">
-                  {activeRules.bannerKind === 'weapon' && activeRules.id === 'star-rail-character'
-                    ? 'light cone'
-                    : activeRules.bannerKind}
-                </div>
-                {(activeBannerChoices.find((choice) => choice.id === selectedBannerId)?.imageUrls ?? [activeImageUrl]).map((imageUrl, index) => (
-                  <img
-                    className="summon-art"
-                    key={`${imageUrl}-${index}`}
-                    src={imageUrl}
-                    alt=""
-                    data-character={imageUrl !== defaultCharacterAsset ? 'true' : 'false'}
-                    onError={handleImageFallback}
-                  />
-                ))}
-            </div>
+          <input
+            id="banner-search"
+            className="search"
+            type="search"
+            placeholder="Search banners"
+            aria-label="Search banners"
+            value={bannerQuery}
+            onChange={(event) => setBannerQuery(event.target.value)}
+          />
+          <select id="banner-version" aria-label="Version" value={selectedBannerVersion} onChange={(event) => changeBannerVersion(event.target.value)}>
+            {bannerVersions.map((version) => <option key={version} value={version}>{versionLabel(version)}</option>)}
+          </select>
+        </div>
 
-            <div className="summon-copy">
-              <p className="eyebrow">{activeRules.game}</p>
-              <h2 id="summon-heading">{activeRules.banner}</h2>
-              <div className="banner-rail">
-                <span className={`banner-pill ${activeRules.bannerKind}`}>
-                  {activeRules.bannerKind === 'weapon' && activeRules.id === 'star-rail-character'
-                    ? 'light cone'
-                    : activeRules.bannerKind}
-                </span>
-                <span className="banner-pill subtle">Featured pool: {activeFeaturedPool.length}</span>
-                <span className="banner-pill subtle">Off-banner pool: {activeOffBannerPool.length}</span>
-              </div>
-              <p className="banner-face">Spotlight: {activeBannerFace}</p>
-              <div className="target-line">
-                <Target size={18} aria-hidden="true" />
-                <span>{activeRules.featuredName}</span>
-              </div>
-
-              <div className="banner-pools" aria-label="Banner pools">
-                <section className="pool-chip-group">
-                  <strong>Featured</strong>
-                  <div className="chip-row">
-                    {activeFeaturedPool.slice(0, 6).map((item) => (
-                      <span key={item} className="chip featured">
-                        {item}
-                      </span>
-                    ))}
-                  </div>
-                </section>
-                <section className="pool-chip-group">
-                  <strong>Off-banner</strong>
-                  <div className="chip-row">
-                    {activeOffBannerPool.slice(0, 6).map((item) => (
-                      <span key={item} className="chip">
-                        {item}
-                      </span>
-                    ))}
-                  </div>
-                </section>
-              </div>
-            </div>
-          </div>
-
-          <div className="pull-actions">
-            <button className="button primary" type="button" disabled={!hasVersionBanner} onClick={() => performPulls(1)}>
-              {currencyAsset ? <img className="currency-control-icon" src={currencyAsset} alt="" /> : <Sparkles size={18} aria-hidden="true" />}
-              1 Pull
-            </button>
-            <button className="button primary" type="button" disabled={!hasVersionBanner} onClick={() => performPulls(10)}>
-              {currencyAsset ? <img className="currency-control-icon" src={currencyAsset} alt="" /> : <Sparkles size={18} aria-hidden="true" />}
-              10 Pulls
-            </button>
-            <button className="button accent" type="button" disabled={!hasVersionBanner} onClick={() => performPulls(1, true)}>
-              {currencyAsset ? <img className="currency-control-icon" src={currencyAsset} alt="" /> : <WandSparkles size={18} aria-hidden="true" />}
-              Until Featured
-            </button>
-          </div>
-
-          <div className="odds-grid">
-            <article className="odds-card">
-              <div className="odds-topline">
-                <span>5-star pity</span>
-                <strong>
-                  {pity5}/{activeRules.hardPity}
-                </strong>
-              </div>
-              <div className="meter" aria-hidden="true">
-                <span style={{ width: `${fivePityProgress}%` }} />
-              </div>
-              <small>Next odds {formatPercent(nextFiveChance)}</small>
-            </article>
-
-            <article className="odds-card">
-              <div className="odds-topline">
-                <span>4-star pity</span>
-                <strong>
-                  {pity4}/{activeRules.hardFourPity}
-                </strong>
-              </div>
-              <div className="meter four" aria-hidden="true">
-                <span style={{ width: `${fourPityProgress}%` }} />
-              </div>
-              <small>Next odds {formatPercent(nextFourChance)}</small>
-            </article>
-
-            <article className="odds-card guarantee-card">
-              <div className="odds-topline">
-                <span>Rate-up state</span>
-                <strong>{guaranteed ? 'Guaranteed' : `${activeRules.guaranteeRate}%`}</strong>
-              </div>
-              <small>{activeRules.hasGuarantee ? 'Guarantee after loss' : 'Guarantee off'}</small>
-            </article>
-          </div>
-        </section>
-
-        <section className="panel stats-panel" aria-labelledby="stats-heading">
-          <div className="panel-header">
-            <BarChart3 size={20} aria-hidden="true" />
-            <h2 id="stats-heading">Run Stats</h2>
-          </div>
-
-          <div className="stat-grid">
-            <div className="stat-tile">
-              <span>Total Pulls</span>
-              <strong>{numberFormatter.format(totals.pulls)}</strong>
-            </div>
-            <div className="stat-tile">
-              <span>5-star</span>
-              <strong>{numberFormatter.format(totals.fiveStars)}</strong>
-            </div>
-            <div className="stat-tile">
-              <span>Featured</span>
-              <strong>{numberFormatter.format(totals.featured)}</strong>
-            </div>
-            <div className="stat-tile">
-              <span>Lost</span>
-              <strong>{numberFormatter.format(totals.lostRateUps)}</strong>
-            </div>
-            <div className="stat-tile">
-              <span>Average</span>
-              <strong>{averagePullsPerFive}</strong>
-            </div>
-            <div className="stat-tile">
-              <span>Featured Rate</span>
-              <strong>{featuredRate}</strong>
-            </div>
-          </div>
-
-          <div className="spent-box">
-            {currencyAsset ? <img className="currency-control-icon" src={currencyAsset} alt="" /> : <Sparkles size={18} aria-hidden="true" />}
-            <span>{numberFormatter.format(totals.spent)}</span>
-            <small>{activeRules.currencyName}</small>
-          </div>
-        </section>
-
-        <section className="panel rules-panel" aria-labelledby="rules-heading">
-          <div className="panel-header">
-            <Settings2 size={20} aria-hidden="true" />
-            <h2 id="rules-heading">Rules</h2>
-          </div>
-
-          <div className="rules-form">
-            <label className="field wide">
-              <span>Game</span>
-              <input
-                value={rules.game}
-                onChange={(event) => updateRule('game', event.target.value)}
-              />
-            </label>
-
-            <label className="field wide">
-              <span>Banner</span>
-              <input
-                value={rules.banner}
-                onChange={(event) => updateRule('banner', event.target.value)}
-              />
-            </label>
-
-            <label className="field wide">
-              <span>Featured 5-star</span>
-              <input
-                value={rules.featuredName}
-                onChange={(event) => updateRule('featuredName', event.target.value)}
-              />
-            </label>
-
-            <label className="field wide">
-              <span>Off-banner 5-star</span>
-              <input
-                value={rules.offBannerName}
-                onChange={(event) => updateRule('offBannerName', event.target.value)}
-              />
-            </label>
-
-            <label className="field wide">
-              <span>Banner Type</span>
-              <select
-                value={rules.bannerKind}
-                onChange={(event) =>
-                  updateRule('bannerKind', event.target.value === 'weapon' ? 'weapon' : 'character')
-                }
+        {shownChoices.length > 0 ? (
+          <div className="choices">
+            {shownChoices.map((choice) => (
+              <button
+                className={`choice ${selectedBannerId === choice.id ? 'active' : ''}`}
+                key={choice.id}
+                type="button"
+                onClick={() => selectBanner(choice)}
               >
-                <option value="character">Character</option>
-                <option value="weapon">Weapon</option>
-              </select>
-            </label>
-
-            <label className="field wide">
-              <span>Featured Pool</span>
-              <input
-                value={rules.featuredPool.join(', ')}
-                onChange={(event) =>
-                  updateRule(
-                    'featuredPool',
-                    event.target.value
-                      .split(',')
-                      .map((item) => item.trim())
-                      .filter(Boolean),
-                  )
-                }
-              />
-            </label>
-
-            <label className="field wide">
-              <span>Off-banner Pool</span>
-              <input
-                value={rules.offBannerPool.join(', ')}
-                onChange={(event) =>
-                  updateRule(
-                    'offBannerPool',
-                    event.target.value
-                      .split(',')
-                      .map((item) => item.trim())
-                      .filter(Boolean),
-                  )
-                }
-              />
-            </label>
-
-            <label className="field wide">
-              <span>4-star Pool</span>
-              <input
-                value={rules.fourStarPool.join(', ')}
-                onChange={(event) =>
-                  updateRule(
-                    'fourStarPool',
-                    event.target.value
-                      .split(',')
-                      .map((item) => item.trim())
-                      .filter(Boolean),
-                  )
-                }
-              />
-            </label>
-
-            <label className="field wide">
-              <span>3-star Pool</span>
-              <input
-                value={rules.threeStarPool.join(', ')}
-                onChange={(event) =>
-                  updateRule(
-                    'threeStarPool',
-                    event.target.value
-                      .split(',')
-                      .map((item) => item.trim())
-                      .filter(Boolean),
-                  )
-                }
-              />
-            </label>
-
-            <label className="field wide">
-              <span>Character Image URL</span>
-              <input
-                type="url"
-                placeholder="https://..."
-                value={rules.imageUrl}
-                onChange={(event) => updateRule('imageUrl', event.target.value)}
-              />
-            </label>
-
-            <label className="field">
-              <span>5-star base %</span>
-              <input
-                type="number"
-                min="0"
-                max="100"
-                step="0.1"
-                value={rules.baseFiveRate}
-                onChange={(event) => updateNumericRule('baseFiveRate', event.target.value)}
-              />
-            </label>
-
-            <label className="field">
-              <span>Soft pity</span>
-              <input
-                type="number"
-                min="1"
-                step="1"
-                value={rules.softPityStart}
-                onChange={(event) => updateNumericRule('softPityStart', event.target.value)}
-              />
-            </label>
-
-            <label className="field">
-              <span>Hard pity</span>
-              <input
-                type="number"
-                min="1"
-                step="1"
-                value={rules.hardPity}
-                onChange={(event) => updateNumericRule('hardPity', event.target.value)}
-              />
-            </label>
-
-            <label className="field">
-              <span>4-star base %</span>
-              <input
-                type="number"
-                min="0"
-                max="100"
-                step="0.1"
-                value={rules.baseFourRate}
-                onChange={(event) => updateNumericRule('baseFourRate', event.target.value)}
-              />
-            </label>
-
-            <label className="field">
-              <span>4-star pity</span>
-              <input
-                type="number"
-                min="1"
-                step="1"
-                value={rules.hardFourPity}
-                onChange={(event) => updateNumericRule('hardFourPity', event.target.value)}
-              />
-            </label>
-
-            <label className="field">
-              <span>Rate-up %</span>
-              <input
-                type="number"
-                min="0"
-                max="100"
-                step="1"
-                value={rules.guaranteeRate}
-                onChange={(event) => updateNumericRule('guaranteeRate', event.target.value)}
-              />
-            </label>
-
-            <label className="field">
-              <span>Currency</span>
-              <input
-                value={rules.currencyName}
-                onChange={(event) => updateRule('currencyName', event.target.value)}
-              />
-            </label>
-
-            <label className="field">
-              <span>Cost per pull</span>
-              <input
-                type="number"
-                min="0"
-                step="1"
-                value={rules.pullCost}
-                onChange={(event) => updateNumericRule('pullCost', event.target.value)}
-              />
-            </label>
-
-            <label className="field color-field">
-              <span>Accent</span>
-              <input
-                type="color"
-                value={rules.accent}
-                onChange={(event) => updateRule('accent', event.target.value)}
-              />
-            </label>
-
-            <label className="toggle-field">
-              <input
-                type="checkbox"
-                checked={rules.hasGuarantee}
-                onChange={(event) => updateRule('hasGuarantee', event.target.checked)}
-              />
-              <span>Guarantee after losing rate-up</span>
-            </label>
+                <img src={choice.imageUrl} alt="" loading="lazy" onError={handleImageFallback} />
+                <span className="choice-name">{choice.name}</span>
+                <span className="choice-meta">
+                  {versionLabel(choice.version)}{choice.phase ? ` · P${choice.phase}` : ''}
+                </span>
+                {(isUpcoming(choice) || choice.isCollab) && (
+                  <span className="choice-tags">
+                    {isUpcoming(choice) && <span className="tag soon">Soon</span>}
+                    {choice.isCollab && <span className="tag collab">Collab</span>}
+                  </span>
+                )}
+              </button>
+            ))}
           </div>
-        </section>
+        ) : (
+          <p className="picker-empty">
+            {normalizedQuery
+              ? `No banner matches "${bannerQuery}".`
+              : activeGame && !activeGameLoaded
+                ? 'Loading banner history…'
+                : activePreset?.status === 'upcoming'
+                  ? 'No banners yet. This game has not launched; pulls use estimated rules.'
+                  : selectedPresetId === 'custom'
+                    ? 'Custom mode: set your own rules below.'
+                    : `No banner data for ${versionLabel(selectedBannerVersion)}.`}
+          </p>
+        )}
+        {visibleBannerChoices.length > shownChoices.length && (
+          <p className="picker-more">Showing {shownChoices.length} of {visibleBannerChoices.length}. Search or pick a version to narrow it down.</p>
+        )}
 
-        <section className="panel results-panel" aria-labelledby="results-heading">
-          <div className="panel-header">
-            <Crown size={20} aria-hidden="true" />
-            <h2 id="results-heading">Latest Results</h2>
-            {lastBatch.length > 0 && <span className="panel-count">{lastBatch.length}</span>}
+        <div className="source">
+          {activeGame && (
+            <span className={`dot ${gameStatus ?? ''}`} aria-hidden="true" />
+          )}
+          <span>
+            {activeGame
+              ? `${liveByGame[activeGame]?.length ?? 0} banners · ${gameStatus === 'live' ? 'live from' : 'snapshot of'} `
+              : 'Source: '}
+            <a href={activeRules.sourceUrl} target="_blank" rel="noreferrer">
+              {activeRules.sourceName} <ExternalLink size={12} aria-hidden="true" />
+            </a>
+          </span>
+          {activeGame && (
+            <button className="link-btn" type="button" onClick={loadLiveSource} disabled={sourceState === 'loading'}>
+              {sourceState === 'loading' ? <LoaderCircle className="spin" size={14} aria-hidden="true" /> : <Database size={14} aria-hidden="true" />}
+              Refresh
+            </button>
+          )}
+          {sourceMessage && <small className={`source-msg ${sourceState}`}>{sourceMessage}</small>}
+        </div>
+      </section>
+
+      <div className="split">
+        <section className="card results" aria-labelledby="results-heading">
+          <div className="card-head">
+            <Crown size={18} aria-hidden="true" />
+            <h2 id="results-heading">Latest pulls</h2>
+            {lastBatch.length > 0 && <span className="count">{lastBatch.length}</span>}
           </div>
-
           {lastBatch.length === 0 ? (
-            <div className="empty-state">
-              <Sparkles size={28} aria-hidden="true" />
-              <p>No pulls yet</p>
+            <div className="empty">
+              <Sparkles size={26} aria-hidden="true" />
+              <p>Your pulls land here. Try a 10-pull.</p>
             </div>
           ) : (
             <ol className="result-grid">
               {lastBatch.map((result) => (
-                <li
-                  className={`result-card rarity-${result.rarity} ${
-                    result.featured ? 'featured' : ''
-                  } ${result.imageUrl ? 'has-image' : ''}`}
-                  key={result.id}
-                >
-                  {result.imageUrl && (
-                    <img
-                      className="result-image"
-                      src={result.imageUrl}
-                      alt=""
-                      onError={(event) => {
-                        event.currentTarget.hidden = true
-                      }}
-                    />
-                  )}
-                  <span className="rarity-label">{result.rarity}-star</span>
+                <li className={`result r${result.rarity} ${result.featured ? 'featured' : ''}`} key={result.id}>
+                  <div className="result-art">
+                    {result.imageUrl && (
+                      <img
+                        src={result.imageUrl}
+                        alt=""
+                        onError={(event) => {
+                          event.currentTarget.hidden = true
+                        }}
+                      />
+                    )}
+                  </div>
+                  <span className="result-rarity">{rarityName(result.rarity)}</span>
                   <strong>{result.name}</strong>
                   <small>
                     #{result.number}
-                    {result.rarity === 5
-                      ? ` | pity ${result.pityAt} | ${formatPercent(result.chance)}`
-                      : ''}
-                    {result.guaranteed ? ' | guaranteed' : ''}
+                    {result.rarity === 5 ? ` · pity ${result.pityAt}` : ''}
+                    {result.rarity === 5 && !result.featured ? ' · lost rate-up' : ''}
                   </small>
                 </li>
               ))}
@@ -1645,45 +1443,107 @@ function App() {
           )}
         </section>
 
-        <section className="panel history-panel" aria-labelledby="history-heading">
-          <div className="panel-header">
-            <Crown size={20} aria-hidden="true" />
-            <h2 id="history-heading">History</h2>
-            {totals.longestDry > 0 && (
-              <span className="panel-count">Dry {totals.longestDry}</span>
-            )}
+        <section className="card stats" aria-labelledby="stats-heading">
+          <div className="card-head">
+            <BarChart3 size={18} aria-hidden="true" />
+            <h2 id="stats-heading">This session</h2>
           </div>
-
-          {history.length === 0 ? (
-            <div className="empty-state compact">
-              <p>Session history is empty</p>
-            </div>
-          ) : (
-            <div className="history-table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Pull</th>
-                    <th>Rarity</th>
-                    <th>Reward</th>
-                    <th>Pity</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {history.map((result) => (
-                    <tr key={result.id}>
-                      <td>#{result.number}</td>
-                      <td>{result.rarity}-star</td>
-                      <td>{result.name}</td>
-                      <td>{result.rarity === 5 ? result.pityAt : '-'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <dl className="stat-list">
+            <div><dt>Pulls</dt><dd>{numberFormatter.format(totals.pulls)}</dd></div>
+            <div><dt>{rarityName(5)} pulled</dt><dd>{numberFormatter.format(totals.fiveStars)}</dd></div>
+            <div><dt>Featured</dt><dd>{numberFormatter.format(totals.featured)}</dd></div>
+            <div><dt>Lost rate-up</dt><dd>{numberFormatter.format(totals.lostRateUps)}</dd></div>
+            <div><dt>Avg pulls per {rarityName(5)}</dt><dd>{averagePullsPerFive}</dd></div>
+            <div><dt>Featured rate</dt><dd>{featuredRate}</dd></div>
+            <div><dt>Longest dry streak</dt><dd>{totals.longestDry}</dd></div>
+          </dl>
+          <div className="spent">
+            {currencyAsset ? <img className="cur" src={currencyAsset} alt="" /> : <Ticket size={18} aria-hidden="true" />}
+            <strong>{numberFormatter.format(totals.spent)}</strong>
+            <span>{activeRules.currencyName} spent</span>
+          </div>
         </section>
       </div>
+
+      <details className="card rules">
+        <summary>
+          <Settings2 size={18} aria-hidden="true" />
+          <h2>Advanced rules</h2>
+          <span className="summary-hint">{activeRules.baseFiveRate}% base · soft {activeRules.softPityStart} · hard {activeRules.hardPity}</span>
+        </summary>
+        <div className="rules-grid">
+          {([
+            ['baseFiveRate', `${rarityName(5)} base %`, '0.1'],
+            ['softPityStart', 'Soft pity from', '1'],
+            ['hardPity', 'Hard pity', '1'],
+            ['baseFourRate', `${rarityName(4)} base %`, '0.1'],
+            ['hardFourPity', `${rarityName(4)} pity`, '1'],
+            ['guaranteeRate', 'Rate-up %', '1'],
+            ['pullCost', 'Cost per pull', '1'],
+          ] as [NumericRuleKey, string, string][]).map(([key, label, step]) => (
+            <label key={key}>
+              <span>{label}</span>
+              <input id={`rule-${key}`} type="number" min="0" step={step} value={rules[key]} onChange={(event) => updateNumericRule(key, event.target.value)} />
+            </label>
+          ))}
+          <label>
+            <span>Currency</span>
+            <input id="rule-currency" value={rules.currencyName} onChange={(event) => updateRule('currencyName', event.target.value)} />
+          </label>
+          <label className="wide">
+            <span>Featured pool (comma separated)</span>
+            <input id="rule-featured" value={rules.featuredPool.join(', ')} onChange={(event) => updateRule('featuredPool', splitList(event.target.value))} />
+          </label>
+          <label className="wide">
+            <span>Off-banner pool</span>
+            <input id="rule-offbanner" value={rules.offBannerPool.join(', ')} onChange={(event) => updateRule('offBannerPool', splitList(event.target.value))} />
+          </label>
+          <label className="wide">
+            <span>{rarityName(4)} pool</span>
+            <input id="rule-four" value={rules.fourStarPool.join(', ')} onChange={(event) => updateRule('fourStarPool', splitList(event.target.value))} />
+          </label>
+          <label className="wide">
+            <span>Image URL</span>
+            <input id="rule-image" type="url" placeholder="https://..." value={rules.imageUrl} onChange={(event) => updateRule('imageUrl', event.target.value)} />
+          </label>
+          <label className="check">
+            <input id="rule-guarantee" type="checkbox" checked={rules.hasGuarantee} onChange={(event) => updateRule('hasGuarantee', event.target.checked)} />
+            <span>Guarantee the featured unit after losing a rate-up</span>
+          </label>
+        </div>
+      </details>
+
+      {history.length > 0 && (
+        <section className="card history" aria-labelledby="history-heading">
+          <div className="card-head">
+            <RotateCcw size={18} aria-hidden="true" />
+            <h2 id="history-heading">History</h2>
+            <span className="count">{history.length}</span>
+          </div>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Pull</th><th>Rarity</th><th>Reward</th><th>Pity</th></tr>
+              </thead>
+              <tbody>
+                {history.map((result) => (
+                  <tr key={result.id} className={`r${result.rarity}`}>
+                    <td>#{result.number}</td>
+                    <td>{rarityName(result.rarity)}</td>
+                    <td>{result.name}</td>
+                    <td>{result.rarity === 5 ? result.pityAt : '–'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      <footer className="foot">
+        Fan-made simulator. Not affiliated with any game publisher. Banner history from{' '}
+        <a href="https://bannerhistory.app" target="_blank" rel="noreferrer">bannerhistory.app</a>.
+      </footer>
     </main>
   )
 }

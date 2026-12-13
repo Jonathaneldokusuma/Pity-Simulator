@@ -1,22 +1,20 @@
-// Regenerates src/data/bannerSnapshot.json (offline fallback for /api/banners).
-// Run: npm run banners:snapshot. Leaves the file untouched when nothing changed.
-import { readFileSync, writeFileSync } from 'node:fs'
+// Regenerates src/data/snapshots/<game>.json (offline fallback for /api/banners).
+// Run: npm run banners:snapshot. A game's file is only rewritten when its banners changed,
+// and a blocked/empty fetch never replaces good data.
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { SLUGS, parseBanners } from '../api/_parse.ts'
 
-const file = new URL('../src/data/bannerSnapshot.json', import.meta.url)
-const previous = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
-const next: Record<string, unknown> = {}
+const keep = ['id', 'name', 'version', 'phase', 'startAt', 'imageUrl', 'collab'] as const
+
 for (const [game, slug] of Object.entries(SLUGS)) {
+  const file = new URL(`../src/data/snapshots/${game}.json`, import.meta.url)
+  const previous = existsSync(file) ? readFileSync(file, 'utf8') : ''
   const response = await fetch(`https://bannerhistory.app/en/${slug}`, {
     headers: { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36' },
   })
   const banners = response.ok ? parseBanners(await response.text(), game) : []
-  console.log(game, response.status, banners.length)
-  // Never replace good data with an empty/blocked result.
-  next[game] = banners.length > 0 ? banners : previous[game]
+  const slim = banners.map((banner) => Object.fromEntries(keep.map((key) => [key, banner[key]])))
+  const next = JSON.stringify(slim)
+  if (slim.length > 0 && next !== previous) writeFileSync(file, next)
+  console.log(game.padEnd(10), response.status, slim.length, slim.length > 0 && next !== previous ? 'updated' : 'unchanged')
 }
-const changed = Object.keys(SLUGS).some((game) => JSON.stringify(next[game]) !== JSON.stringify(previous[game]))
-if (changed) {
-  writeFileSync(file, JSON.stringify({ updatedAt: new Date().toISOString(), ...next }))
-  console.log('snapshot updated')
-} else console.log('no changes')

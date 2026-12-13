@@ -16,6 +16,15 @@ export const SLUGS: Record<string, string> = {
   hsr: 'hsr-banners',
   zzz: 'zzz-banners',
   wuwa: 'wuwa-banners',
+  arknights: 'arknights-banners',
+  endfield: 'endfield-banners',
+  nte: 'nte-banners',
+  ba: 'ba-banners',
+  nikke: 'nikke-banners',
+  fgo: 'fgo-banners',
+  gf2: 'gf2-banners',
+  p5x: 'p5x-banners',
+  czn: 'czn-banners',
 }
 
 function decodePayload(html: string) {
@@ -28,12 +37,14 @@ function decodePayload(html: string) {
   return chunks.join('')
 }
 
-// Pull every balanced {...} object that starts with {"key": out of the payload.
+// Pull every balanced {...} record object (starting {"key": or {"id":) out of the payload.
 function extractObjects(text: string) {
   const out: Record<string, unknown>[] = []
   let from = 0
   for (;;) {
-    const start = text.indexOf('{"key":', from)
+    const a = text.indexOf('{"key":', from)
+    const b = text.indexOf('{"id":', from)
+    const start = a < 0 ? b : b < 0 ? a : Math.min(a, b)
     if (start < 0) break
     let depth = 0, inStr = false, end = -1
     for (let i = start; i < text.length; i++) {
@@ -45,9 +56,14 @@ function extractObjects(text: string) {
     }
     if (end < 0) break
     try { out.push(JSON.parse(text.slice(start, end + 1))) } catch { /* ignore */ }
-    from = start + 7
+    from = start + 6
   }
   return out
+}
+
+function toIso(value: unknown) {
+  if (typeof value === 'number') return new Date(value).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
+  return typeof value === 'string' ? value : ''
 }
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
@@ -58,22 +74,24 @@ export function parseBanners(html: string, game: string): LiveBanner[] {
   for (const obj of extractObjects(decodePayload(html))) {
     const pickups = obj.pickups
     const rank = Number(obj.rank)
-    const nameField = obj.enName ?? (obj.name as Record<string, string> | undefined)?.en ?? obj.name
+    const nameField = obj.enName ?? (typeof obj.name === 'object' ? (obj.name as Record<string, string> | null)?.en : obj.name)
     const name = typeof nameField === 'string' ? nameField : String(obj.key ?? '')
     if (!Array.isArray(pickups) || !name || (Number.isFinite(rank) && rank < 5)) continue
     const kind: LiveBanner['kind'] = 'character'
     const icon = typeof obj.icon === 'string' ? obj.icon : ''
     for (const p of pickups as Record<string, unknown>[]) {
-      const version = String(p.version ?? '')
+      const startAt = toIso(p.startAt ?? p.startMs ?? p.start)
+      // Games without patch numbers are grouped by year.month of the banner start.
+      const version = String(p.version ?? (startAt ? startAt.slice(0, 7).replace('-', '.') : ''))
       if (!version) continue
-      const order = Number(p.order ?? 0)
+      const order = Number(p.order ?? p.period ?? 0)
       const id = `${game}-${kind}-${version}-${slug(name)}-${order}`
       if (seen.has(id)) continue
       seen.add(id)
       banners.push({
         id, name, version,
         phase: Number(p.phase ?? 0),
-        startAt: String(p.startAt ?? ''),
+        startAt,
         imageUrl: icon.startsWith('/') ? `https://bannerhistory.app${icon}` : icon,
         rank: Number.isFinite(rank) ? rank : 5, kind,
         collab: typeof p.collab === 'string' && p.collab !== '$undefined',

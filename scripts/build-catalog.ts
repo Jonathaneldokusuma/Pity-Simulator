@@ -310,6 +310,21 @@ for (const game of games) {
       const known = new Set(catalog.units.map((unit) => unit.n.toLowerCase()))
       for (const unit of fromSnapshot(game).units) if (!known.has(unit.n.toLowerCase())) catalog.units.push(unit)
     }
+    // iopwiki refuses requests from Vercel's servers: keep a copy of its pictures in public/img.
+    for (const list of [catalog.units, catalog.weapons, catalog.sets, catalog.extras ?? []]) {
+      for (const entry of list) {
+        if (!/^https:\/\/iopwiki\.com\//.test(entry.i)) continue
+        const file = `img/${game}/${entry.n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}.png`
+        if (!existsSync(`public/${file}`)) {
+          const response = await fetch(entry.i, { headers: { 'user-agent': 'Mozilla/5.0', referer: 'https://iopwiki.com/' } }).catch(() => null)
+          if (response?.ok && (response.headers.get('content-type') ?? '').startsWith('image/png')) {
+            mkdirSync(`public/img/${game}`, { recursive: true })
+            writeFileSync(`public/${file}`, Buffer.from(await response.arrayBuffer()))
+          }
+        }
+        if (existsSync(`public/${file}`)) entry.i = `/${file}`
+      }
+    }
     // Wiki pictures go through the site's /api/img cache: these wikis block hotlinked images.
     for (const list of [catalog.units, catalog.weapons, catalog.sets, catalog.extras ?? []]) {
       for (const entry of list) if (/^https:\/\/(static\.wikia\.nocookie\.net|endfield\.wiki\.gg|iopwiki\.com)\//.test(entry.i)) entry.i = `/api/img?u=${encodeURIComponent(entry.i)}`

@@ -7,7 +7,7 @@ import { findEntry, searchEntries } from './catalog'
 export function EntryIcon({ list, name, className = '' }: { list: CatalogEntry[]; name: string; className?: string }) {
   const entry = findEntry(list, name)
   const [broken, setBroken] = useState(false)
-  if (!entry || broken) {
+  if (!entry || !entry.i || broken) {
     const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0]?.toUpperCase()).join('')
     return <span className={`entry-icon placeholder ${className}`} aria-hidden="true">{initials || '?'}</span>
   }
@@ -84,7 +84,7 @@ export function Picker({ label, list, value, onChange, max = 1, placeholder }: {
             <div className="picker-grid" role="listbox" aria-label={label}>
               {results.map((entry) => (
                 <button key={entry.n} type="button" role="option" aria-selected={value.includes(entry.n)} className={value.includes(entry.n) ? 'on' : ''} onClick={() => add(entry.n)} title={entry.n}>
-                  <img className={`entry-icon r${entry.r ?? 0}`} src={entry.i} alt="" loading="lazy" referrerPolicy="no-referrer" />
+                  <EntryIcon list={list} name={entry.n} />
                   <span>{entry.n}</span>
                 </button>
               ))}

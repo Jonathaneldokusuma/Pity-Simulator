@@ -101,6 +101,127 @@ async function wuwa(): Promise<Catalog> {
   }
 }
 
+async function arknights(): Promise<Catalog> {
+  const table = await get<Record<string, { name: string; rarity: string; profession: string; isNotObtainable: boolean }>>(
+    'https://raw.githubusercontent.com/Kengxxiao/ArknightsGameData_YoStar/main/en_US/gamedata/excel/character_table.json')
+  const classes = new Set(['PIONEER', 'WARRIOR', 'TANK', 'SNIPER', 'CASTER', 'MEDIC', 'SUPPORT', 'SPECIAL'])
+  return {
+    units: byName(Object.entries(table)
+      .filter(([id, op]) => id.startsWith('char_') && !op.isNotObtainable && classes.has(op.profession))
+      .map(([id, op]) => ({ n: op.name, i: `https://raw.githubusercontent.com/yuanyan3060/ArknightsGameResource/main/avatar/${id}.png`, r: Number(op.rarity.replace('TIER_', '')) }))),
+    weapons: [],
+    sets: [],
+  }
+}
+
+async function ba(): Promise<Catalog> {
+  const students = await get<Record<string, { Id: number; Name: string; StarGrade: number }>>('https://schaledb.com/data/en/students.min.json')
+  return {
+    units: byName(Object.values(students).map((student) => ({ n: student.Name, i: `https://schaledb.com/images/student/icon/${student.Id}.webp`, r: student.StarGrade + 2 }))),
+    weapons: [],
+    sets: [],
+  }
+}
+
+async function fgo(): Promise<Catalog> {
+  type Card = { name: string; collectionNo: number; type: string; rarity: number; face: string; flag: string }
+  const [servants, essences] = await Promise.all([
+    get<Card[]>('https://api.atlasacademy.io/export/NA/basic_servant.json'),
+    get<Card[]>('https://api.atlasacademy.io/export/NA/basic_equip.json'),
+  ])
+  return {
+    units: byName(servants.filter((servant) => servant.collectionNo > 0 && ['normal', 'heroine'].includes(servant.type)).map((servant) => ({ n: servant.name, i: servant.face, r: servant.rarity }))),
+    weapons: byName(essences.filter((essence) => essence.collectionNo > 0 && essence.rarity >= 4 && !/FriendShip|Campaign/i.test(essence.flag)).map((essence) => ({ n: essence.name, i: essence.face, r: essence.rarity }))),
+    sets: [],
+  }
+}
+
+/* ---------- community wikis (MediaWiki API) ---------- */
+
+type WikiPage = { title: string; thumbnail?: { source: string }; imageinfo?: { thumburl?: string; url: string }[] }
+
+async function wikiQuery(host: string, params: Record<string, string>): Promise<WikiPage[]> {
+  const pages: WikiPage[] = []
+  let cont: Record<string, string> = {}
+  for (let round = 0; round < 10; round += 1) {
+    const query = new URLSearchParams({ action: 'query', format: 'json', ...params, ...cont })
+    const data = await get<{ query?: { pages?: Record<string, WikiPage> }; continue?: Record<string, string> }>(`https://${host}/api.php?${query}`)
+    pages.push(...Object.values(data.query?.pages ?? {}))
+    if (!data.continue) break
+    cont = data.continue
+  }
+  return pages
+}
+
+/** Pages in a category, each with its main picture. */
+async function wikiPages(host: string, category: string): Promise<Entry[]> {
+  const pages = await wikiQuery(host, {
+    generator: 'categorymembers', gcmtitle: `Category:${category}`, gcmlimit: '500', gcmnamespace: '0',
+    prop: 'pageimages', piprop: 'thumbnail', pithumbsize: '160',
+  })
+  return pages.filter((page) => page.thumbnail).map((page) => ({ n: page.title, i: page.thumbnail!.source }))
+}
+
+/** Picture files in a category, named "<Name> icon.png". */
+async function wikiFiles(host: string, category: string): Promise<Entry[]> {
+  const pages = await wikiQuery(host, {
+    generator: 'categorymembers', gcmtitle: `Category:${category}`, gcmlimit: '500', gcmtype: 'file',
+    prop: 'imageinfo', iiprop: 'url', iiurlwidth: '160',
+  })
+  return pages.flatMap((page) => {
+    const info = page.imageinfo?.[0]
+    const name = page.title.replace(/^File:/, '').replace(/\.\w+$/, '').replace(/ icon$/i, '').trim()
+    return info ? [{ n: name, i: info.thumburl ?? info.url }] : []
+  })
+}
+
+async function wikiNames(host: string, category: string, suffix: RegExp): Promise<Entry[]> {
+  const query = new URLSearchParams({ action: 'query', format: 'json', list: 'categorymembers', cmtitle: `Category:${category}`, cmtype: 'page|subcat', cmlimit: '500' })
+  const data = await get<{ query: { categorymembers: { title: string }[] } }>(`https://${host}/api.php?${query}`)
+  return data.query.categorymembers.map((member) => ({ n: member.title.replace(/^Category:/, '').replace(suffix, '').trim(), i: '' }))
+}
+
+async function rarityOf(host: string, categories: [string, number][]): Promise<Map<string, number>> {
+  const map = new Map<string, number>()
+  for (const [category, rarity] of categories) {
+    const pages = await wikiQuery(host, { generator: 'categorymembers', gcmtitle: `Category:${category}`, gcmlimit: '500', gcmnamespace: '0' }).catch(() => [])
+    for (const page of pages) map.set(page.title.toLowerCase(), rarity)
+  }
+  return map
+}
+
+async function endfield(): Promise<Catalog> {
+  const host = 'endfield.wiki.gg'
+  const [units, weapons, sets, rarity] = await Promise.all([
+    wikiFiles(host, 'Operator icons'),
+    wikiFiles(host, 'Weapon icons'),
+    wikiNames(host, 'Gear sets', / gear set$/i),
+    rarityOf(host, [['6-star operators', 6], ['5-star operators', 5], ['4-star operators', 4]]),
+  ])
+  return {
+    units: byName(units.map((unit) => ({ ...unit, r: rarity.get(unit.n.toLowerCase()) ?? rarity.get(unit.n.replace(/ \(.*\)$/, '').toLowerCase()) }))),
+    weapons: byName(weapons),
+    sets: byName(sets.filter((set) => set.n && !/^gear sets?$/i.test(set.n))),
+  }
+}
+
+const wikiGames: Record<string, [string, string, string?]> = {
+  nikke: ['nikke-goddess-of-victory-international.fandom.com', 'Playable characters'],
+  gf2: ['iopwiki.com', 'GFL2 Dolls'],
+  czn: ['chaos-zero-nightmare.fandom.com', 'Playable Characters'],
+  nte: ['neverness-to-everness.fandom.com', 'Playable Characters', 'Arcs'],
+  p5x: ['megamitensei.fandom.com', 'Phantom Thieves (P5X)'],
+}
+
+async function fromWiki(game: string): Promise<Catalog> {
+  const [host, category, weaponCategory] = wikiGames[game]
+  const units = (await wikiPages(host, category))
+    .map((unit) => ({ ...unit, n: unit.n.replace(/ \((GFL2|P5X|NIKKE|character|Exilium)\)$/i, '') }))
+    .filter((unit) => !/^(characters?|playable characters)$/i.test(unit.n))
+  const weapons = weaponCategory ? await wikiPages(host, weaponCategory) : []
+  return { units: byName(units), weapons: byName(weapons), sets: [] }
+}
+
 /** Other games: every unit that headlined a banner, with its banner icon. */
 function fromSnapshot(game: string): Catalog {
   const file = `src/data/snapshots/${game}.json`
@@ -115,7 +236,10 @@ function fromSnapshot(game: string): Catalog {
   return { units: byName(units), weapons: [], sets: [] }
 }
 
-const builders: Record<string, () => Promise<Catalog>> = { genshin, hsr, zzz, wuwa }
+const builders: Record<string, () => Promise<Catalog>> = {
+  genshin, hsr, zzz, wuwa, arknights, ba, fgo, endfield,
+  ...Object.fromEntries(Object.keys(wikiGames).map((game) => [game, () => fromWiki(game)])),
+}
 
 mkdirSync(OUT, { recursive: true })
 const games = readdirSync('src/data/snapshots').map((file) => file.replace('.json', ''))

@@ -19,7 +19,7 @@ export const GAMES: GameInfo[] = [
   { id: 'wuwa', name: 'Wuthering Waves', short: 'WuWa', accent: '#0d9488', weapon: 'Weapons', sets: 'Echo sets', unit: 'Resonator' },
   { id: 'arknights', name: 'Arknights', short: 'Arknights', accent: '#3b82f6', weapon: 'Module', sets: 'Skill & potential', unit: 'Operator' },
   { id: 'endfield', name: 'Arknights: Endfield', short: 'Endfield', accent: '#f2c94c', weapon: 'Weapons', sets: 'Gear sets', unit: 'Operator' },
-  { id: 'nte', name: 'Neverness to Everness', short: 'NTE', accent: '#ff5c8a', weapon: 'Weapons', sets: 'Gear sets', unit: 'Character' },
+  { id: 'nte', name: 'Neverness to Everness', short: 'NTE', accent: '#ff5c8a', weapon: 'Arcs', sets: 'Gear sets', unit: 'Character' },
   { id: 'ba', name: 'Blue Archive', short: 'Blue Archive', accent: '#38bdf8', weapon: 'Unique weapon', sets: 'Equipment', unit: 'Student' },
   { id: 'nikke', name: 'Goddess of Victory: NIKKE', short: 'NIKKE', accent: '#ef4444', weapon: 'Favorite item', sets: 'Gear & cubes', unit: 'Nikke' },
   { id: 'fgo', name: 'Fate/Grand Order', short: 'FGO', accent: '#d4a017', weapon: 'Craft Essences', sets: 'Command codes', unit: 'Servant' },

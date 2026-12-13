@@ -373,3 +373,7 @@ td { border-color: rgba(255, 255, 255, 0.06); }
   .result-card { animation: none; }
   .button:hover { transform: none; }
 }
+
+.banner-search { flex: 1 1 160px; }
+.banner-search input { width: 100%; min-height: 40px; padding: 0 12px; }
+.banner-picker-heading { flex-wrap: wrap; gap: 10px; }

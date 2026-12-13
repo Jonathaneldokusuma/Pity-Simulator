@@ -20,7 +20,7 @@ import { sourcedCharacterBanners, sourcedWeaponBanners } from './genshinHistory'
 import { starRailCharacterRecords, starRailWeaponRecords } from './starRailHistory'
 import { starRailCharacterImages, starRailRewardImages } from './starRailAssets'
 import { wuwaCharacterRecords, wuwaWeaponRecords } from './wuwaHistory'
-import { fetchLiveBanners, isUpcoming, presetToGame, snapshotBanners } from './liveBanners'
+import { fetchLiveBanners, isUpcoming, presetToGame, snapshotBanners, snapshotUpdatedAt } from './liveBanners'
 import type { LiveBanner, LiveGame } from './liveBanners'
 
 type BannerRules = {
@@ -594,6 +594,15 @@ function App() {
     wuwa: snapshotBanners('wuwa'),
   }))
   const [liveStatus, setLiveStatus] = useState<'snapshot' | 'live'>('snapshot')
+  const [bannerQuery, setBannerQuery] = useState('')
+
+  useEffect(() => {
+    const saved = localStorage.getItem('pity.game')
+    const preset = presets.find((item) => item.id === saved)
+    if (preset && preset.id !== presets[0].id) selectPreset(preset)
+    // Restore the last game once on load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -649,9 +658,11 @@ function App() {
   const bannerVersions = activeRules.id === 'genshin-character'
     ? ['All versions', ...Array.from(new Set([...genshinVersions, ...activeBannerChoices.map((choice) => choice.version)])).sort(sortVersions)]
     : ['All versions', ...Array.from(new Set(activeBannerChoices.map((choice) => choice.version))).sort(sortVersions)]
-  const visibleBannerChoices = selectedBannerVersion === 'All versions'
+  const normalizedQuery = bannerQuery.trim().toLowerCase()
+  const visibleBannerChoices = (selectedBannerVersion === 'All versions'
     ? activeBannerChoices
-    : activeBannerChoices.filter((choice) => choice.version === selectedBannerVersion)
+    : activeBannerChoices.filter((choice) => choice.version === selectedBannerVersion))
+    .filter((choice) => !normalizedQuery || choice.name.toLowerCase().includes(normalizedQuery))
   const hasVersionBanner = selectedBannerVersion === 'All versions' || visibleBannerChoices.length > 0
 
   function resetSession() {
@@ -665,6 +676,8 @@ function App() {
 
   function selectPreset(preset: BannerRules) {
     setSelectedPresetId(preset.id)
+    setBannerQuery('')
+    try { localStorage.setItem('pity.game', preset.id) } catch { /* storage unavailable */ }
     setRules(copyRules(preset))
     resetSession()
     setSourceState('idle')
@@ -1095,7 +1108,7 @@ function App() {
             {presetToGame[activeRules.id] && (
               <small className={`live-status ${liveStatus}`}>
                 <span className="live-dot" aria-hidden="true" />
-                {liveStatus === 'live' ? 'Live banner feed' : 'Bundled banner snapshot'} · {liveByGame[presetToGame[activeRules.id]].length} banners via bannerhistory.app
+                {liveStatus === 'live' ? 'Live banner feed' : `Banner data from ${new Date(snapshotUpdatedAt).toLocaleDateString()}`} · {liveByGame[presetToGame[activeRules.id]].length} banners via bannerhistory.app
               </small>
             )}
           </div>
@@ -1160,6 +1173,16 @@ function App() {
                     </button>
                   ))}
                 </div>}
+                <label className="banner-search">
+                  <span>Search</span>
+                  <input
+                    id="banner-search"
+                    type="search"
+                    placeholder="Character name"
+                    value={bannerQuery}
+                    onChange={(event) => setBannerQuery(event.target.value)}
+                  />
+                </label>
                 <label>
                   <span>Version</span>
                   <select value={selectedBannerVersion} onChange={(event) => changeBannerVersion(event.target.value)}>
@@ -1183,7 +1206,7 @@ function App() {
                     </button>
                 ))}
                 {visibleBannerChoices.length === 0 && (
-                  <p className="banner-empty">No sourced phase data for {selectedBannerVersion} yet. Pulls are disabled until a real banner record is loaded.</p>
+                  <p className="banner-empty">{normalizedQuery ? `No banner matches "${bannerQuery}".` : `No sourced phase data for ${selectedBannerVersion} yet. Pulls are disabled until a real banner record is loaded.`}</p>
                 )}
               </div>
             </div>

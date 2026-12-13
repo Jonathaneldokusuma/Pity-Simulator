@@ -33,6 +33,8 @@ export function AuthModal({ onClose, reason }: { onClose: () => void; reason?: s
   const [mode, setMode] = useState<'login' | 'register'>('login')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
+  const [setupCode, setSetupCode] = useState('')
+  const [showSetup, setShowSetup] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -41,7 +43,7 @@ export function AuthModal({ onClose, reason }: { onClose: () => void; reason?: s
     setBusy(true)
     setError('')
     try {
-      const payload = await api<{ user: User }>('/api/auth', { action: mode, username, password })
+      const payload = await api<{ user: User }>('/api/auth', { action: mode, username, password, setupCode: setupCode || undefined })
       setUser(payload.user)
       onClose()
     } catch (caught) {
@@ -61,8 +63,17 @@ export function AuthModal({ onClose, reason }: { onClose: () => void; reason?: s
         </label>
         <label>
           Password
-          <input type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={password} onChange={(event) => setPassword(event.target.value)} required minLength={mode === 'register' ? 8 : 1} />
+          <input type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={password} onChange={(event) => setPassword(event.target.value)} required minLength={mode === 'register' ? 10 : 1} maxLength={200} />
         </label>
+        {mode === 'register' && <p className="field-hint">At least 10 characters, mixing letters with numbers or symbols.</p>}
+        {mode === 'register' && (showSetup ? (
+          <label>
+            Admin setup code
+            <input type="password" autoComplete="off" value={setupCode} onChange={(event) => setSetupCode(event.target.value)} />
+          </label>
+        ) : (
+          <button className="link small" type="button" onClick={() => setShowSetup(true)}>I have an admin setup code</button>
+        ))}
         {error && <p className="form-error" role="alert">{error}</p>}
         <button className="btn primary" type="submit" disabled={busy}>{busy ? 'Please wait…' : mode === 'login' ? 'Log in' : 'Register'}</button>
       </form>

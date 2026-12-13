@@ -25,6 +25,8 @@ export function ensureSchema(): Promise<void> {
       banned boolean NOT NULL DEFAULT false,
       created_at timestamptz NOT NULL DEFAULT now()
     )`
+    // One account per name regardless of case ("GOD" and "god" are the same name).
+    await db`CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower ON users (lower(username))`
     await db`CREATE TABLE IF NOT EXISTS sessions (
       token_hash text PRIMARY KEY,
       user_id int NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -84,8 +86,9 @@ export function handler(fn: (request: Request) => Promise<Response>) {
   return async (request: Request): Promise<Response> => {
     try {
       if (request.method !== 'GET') {
+        // Writes must come from this site's own pages (blocks cross-site request forgery).
         const origin = request.headers.get('origin')
-        if (origin && new URL(origin).host !== new URL(request.url).host) throw new HttpError(403, 'Cross-site request refused.')
+        if (!origin || new URL(origin).host !== new URL(request.url).host) throw new HttpError(403, 'Cross-site request refused.')
         if (!(request.headers.get('content-type') ?? '').includes('application/json')) throw new HttpError(415, 'Send JSON.')
       }
       await ensureSchema()

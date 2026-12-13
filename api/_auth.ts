@@ -4,7 +4,7 @@ export type User = { id: number; username: string; role: 'member' | 'moderator' 
 
 const SESSION_COOKIE = 'pity_session'
 const SESSION_DAYS = 30
-const PBKDF2_ROUNDS = 100_000
+const PBKDF2_ROUNDS = 210_000
 
 const encoder = new TextEncoder()
 
@@ -47,6 +47,26 @@ function adminNames(): Set<string> {
   return new Set((process.env.ADMIN_USERNAMES ?? '').split(',').map((name) => name.trim().toLowerCase()).filter(Boolean))
 }
 
+export function isAdminName(username: string): boolean {
+  return adminNames().has(username.toLowerCase())
+}
+
+/** Rejects weak passwords. Admin accounts need a longer one. */
+export function passwordProblem(username: string, password: string): string | null {
+  const min = isAdminName(username) ? 16 : 10
+  if (password.length < min) return `Password: at least ${min} characters.`
+  if (password.length > 200) return 'Password is too long.'
+  if (password.toLowerCase().includes(username.toLowerCase())) return 'Password must not contain your username.'
+  if (new Set(password).size < 6) return 'Password is too simple.'
+  const kinds = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((pattern) => pattern.test(password)).length
+  if (kinds < (min === 16 ? 4 : 2)) {
+    return min === 16
+      ? 'Admin password: use upper and lower case letters, numbers and symbols.'
+      : 'Password: mix letters with numbers or symbols.'
+  }
+  return null
+}
+
 export function effectiveRole(username: string, role: string): User['role'] {
   if (adminNames().has(username.toLowerCase())) return 'admin'
   return role === 'admin' || role === 'moderator' ? role : 'member'
@@ -55,6 +75,7 @@ export function effectiveRole(username: string, role: string): User['role'] {
 export async function createSession(userId: number): Promise<string> {
   const token = randomHex(32)
   const expires = new Date(Date.now() + SESSION_DAYS * 86_400_000)
+  await sql()`DELETE FROM sessions WHERE expires_at < now()`
   await sql()`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (${await sha256(token)}, ${userId}, ${expires.toISOString()})`
   return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_DAYS * 86_400}`
 }

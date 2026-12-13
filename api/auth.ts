@@ -1,6 +1,6 @@
 import {
   checkThrottle, clearedCookie, clientIp, createSession, currentUser, destroySession,
-  effectiveRole, hashPassword, newSalt, recordFailure, safeEqual,
+  effectiveRole, hashPassword, isAdminName, newSalt, passwordProblem, recordFailure, safeEqual,
 } from './_auth.js'
 import { handler, HttpError, json, readBody, sql } from './_db.js'
 
@@ -31,12 +31,22 @@ export default handler(async (request) => {
 
   if (action === 'register') {
     if (!USERNAME.test(username)) throw new HttpError(400, 'Username: 3–20 letters, numbers or _.')
-    if (password.length < 8 || password.length > 200) throw new HttpError(400, 'Password: at least 8 characters.')
+    const problem = passwordProblem(username, password)
+    if (problem) throw new HttpError(400, problem)
     await checkThrottle(`register:${ip}`)
+    // Admin names are reserved: registering one needs the setup code kept in Vercel's settings.
+    if (isAdminName(username)) {
+      const code = typeof body.setupCode === 'string' ? body.setupCode : ''
+      const expected = process.env.ADMIN_SETUP_CODE ?? ''
+      if (!expected || !safeEqual(code, expected)) {
+        await recordFailure(`register:${ip}`)
+        throw new HttpError(403, 'That username is reserved.')
+      }
+    }
     const salt = newSalt()
     const rows = (await sql()`
       INSERT INTO users (username, pass_hash, salt) VALUES (${username}, ${await hashPassword(password, salt)}, ${salt})
-      ON CONFLICT (username) DO NOTHING RETURNING id, username, role, banned`) as { id: number; username: string; role: string; banned: boolean }[]
+      ON CONFLICT DO NOTHING RETURNING id, username, role, banned`) as { id: number; username: string; role: string; banned: boolean }[]
     // Count every registration so one address cannot create accounts in bulk.
     await recordFailure(`register:${ip}`)
     if (!rows[0]) throw new HttpError(409, 'That username is taken.')

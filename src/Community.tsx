@@ -8,12 +8,12 @@ import { api, useAuth } from './session'
 import SiteNav from './SiteNav'
 import PityLogo from './PityLogo'
 import { GAMES, gameById } from './games'
-import { useCatalog } from './catalog'
+import { findEntry, useCatalog } from './catalog'
 import type { CatalogEntry } from './catalog'
 import { EntryIcon, Picker } from './Picker'
 import RichText from './RichText'
 import Composer from './Composer'
-import type { GameInfo, Route } from './games'
+import type { BuildText, GameInfo, Route } from './games'
 import type { LiveGame } from './liveBanners'
 
 /* ---------- helpers ---------- */
@@ -62,7 +62,7 @@ function remember(game: string) {
 
 export default function Community({ route }: { route: Route }) {
   const [loginOpen, setLoginOpen] = useState(false)
-  const section = route.page === 'guide' ? 'builds' : route.page === 'thread' ? 'forum' : route.page
+  const section = route.page === 'guide' || route.page === 'sets' || route.page === 'weapons' ? 'builds' : route.page === 'thread' ? 'forum' : route.page
   const game = 'game' in route ? gameById(route.game) : undefined
   useEffect(() => { window.scrollTo(0, 0) }, [route])
 
@@ -78,7 +78,8 @@ export default function Community({ route }: { route: Route }) {
       </header>
       {loginOpen && <AuthModal onClose={() => setLoginOpen(false)} />}
 
-      {(route.page === 'builds' || route.page === 'teams') && <GuideList key={`${route.page}-${route.game}`} kind={route.page === 'builds' ? 'build' : 'team'} game={route.game} />}
+      {(route.page === 'builds' || route.page === 'teams') && <GuideList key={`${route.page}-${route.game}-${'item' in route ? route.item : ''}`} kind={route.page === 'builds' ? 'build' : 'team'} game={route.game} item={'item' in route ? route.item : undefined} />}
+      {(route.page === 'sets' || route.page === 'weapons') && <ItemsPage key={`${route.page}-${route.game}`} mode={route.page} game={route.game} />}
       {route.page === 'guide' && <GuideView key={route.id} id={route.id} />}
       {route.page === 'forum' && <ForumBoard key={route.board} board={route.board} />}
       {route.page === 'thread' && <ThreadView key={route.id} id={route.id} />}
@@ -111,14 +112,14 @@ type Guide = {
   username: string; user_id?: number; my_vote?: number | null
 }
 
-function GuideList({ kind, game }: { kind: 'build' | 'team'; game: LiveGame }) {
+function GuideList({ kind, game, item }: { kind: 'build' | 'team'; game: LiveGame; item?: string }) {
   const info = gameById(game) as GameInfo
   const [query, setQuery] = useState('')
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState<'top' | 'new'>('top')
   const [page, setPage] = useState(0)
   const { data, error, reload } = useLoad<{ guides: Guide[]; more: boolean }>(
-    `/api/guides?kind=${kind}&game=${game}&sort=${sort}&page=${page}&q=${encodeURIComponent(search)}`)
+    `/api/guides?kind=${kind}&game=${game}&sort=${sort}&page=${page}&q=${encodeURIComponent(search)}&item=${encodeURIComponent(item ?? '')}`)
   const { need, modal } = useNeedLogin()
   const [writing, setWriting] = useState(false)
 
@@ -126,12 +127,14 @@ function GuideList({ kind, game }: { kind: 'build' | 'team'; game: LiveGame }) {
   return (
     <section className="cpage">
       <GameStrip active={game} hrefFor={(id) => `#${kind === 'build' ? 'builds' : 'teams'}/${id}`} />
+      {kind === 'build' && <BuildTabs game={game} active="builds" />}
       <div className="cpage-head">
         <div>
           <h1>{info.short} {label}</h1>
+          {item && <p className="filter-chip">Using <strong>{item}</strong> <a href={`#builds/${game}`} aria-label="Clear filter">✕</a></p>}
           <p className="cpage-sub">
             {kind === 'build'
-              ? `${info.weapon}, ${info.sets.toLowerCase()}, stats and skill priority for each ${info.unit.toLowerCase()}, shared by players.`
+              ? `${[info.weapon, info.sets.toLowerCase(), info.fields.map((entry) => entry.label.toLowerCase()).join(', ')].filter(Boolean).join(', ')} for each ${info.unit.toLowerCase()}, shared by players.`
               : `Team line-ups for ${info.name}, with roles, rotations and swaps, shared by players.`}
           </p>
         </div>
@@ -206,6 +209,108 @@ function GuideCard({ guide }: { guide: Guide }) {
   )
 }
 
+/** Builds / Gear sets / Weapons switch on a game's builds pages. */
+function BuildTabs({ game, active }: { game: LiveGame; active: 'builds' | 'sets' | 'weapons' }) {
+  const info = gameById(game) as GameInfo
+  const tabs: [typeof active, string][] = [['builds', 'Builds'], ['sets', info.sets || ''], ['weapons', info.weapon || '']]
+  return (
+    <nav className="seg build-tabs" aria-label="Build sections">
+      {tabs.filter(([, label]) => label).map(([id, label]) => (
+        <a key={id} href={`#${id}/${game}`} className={active === id ? 'active' : ''} aria-current={active === id ? 'page' : undefined}>{label}</a>
+      ))}
+    </nav>
+  )
+}
+
+type Usage = { item: string; builds: number; characters: string[] }
+
+/** Every gear set (or weapon) of a game with its effects and who players build it on. */
+function ItemsPage({ mode, game }: { mode: 'sets' | 'weapons'; game: LiveGame }) {
+  const info = gameById(game) as GameInfo
+  const catalog = useCatalog(game)
+  const { data } = useLoad<{ usage: Usage[] }>(`/api/guides?usage=${mode}&game=${game}`)
+  const [query, setQuery] = useState('')
+  const [usedOnly, setUsedOnly] = useState(false)
+  const label = mode === 'sets' ? info.sets : info.weapon
+  const list = mode === 'sets' ? catalog.sets : catalog.weapons
+  const usage = new Map((data?.usage ?? []).map((row) => [row.item.toLowerCase(), row]))
+  const wanted = query.trim().toLowerCase()
+  const shown = list
+    .filter((entry) => !wanted || entry.n.toLowerCase().includes(wanted) || entry.d?.some(([, effect]) => effect.toLowerCase().includes(wanted)))
+    .filter((entry) => !usedOnly || usage.has(entry.n.toLowerCase()))
+    .sort((a, b) => (usage.get(b.n.toLowerCase())?.builds ?? 0) - (usage.get(a.n.toLowerCase())?.builds ?? 0))
+    .slice(0, 300)
+
+  return (
+    <section className="cpage">
+      <GameStrip active={game} hrefFor={(id) => `#${mode}/${id}`} />
+      <BuildTabs game={game} active={mode} />
+      <div className="cpage-head">
+        <div>
+          <h1>{info.short} {label || (mode === 'sets' ? 'sets' : 'weapons')}</h1>
+          <p className="cpage-sub">
+            {mode === 'sets' ? 'What each set does, and which characters players actually build it on.' : 'Every weapon, and which characters players build it on.'}
+          </p>
+        </div>
+      </div>
+      {!label || list.length === 0 ? (
+        <p className="cempty">{info.short} has no {mode === 'sets' ? 'gear set' : 'weapon'} list yet.</p>
+      ) : (
+        <>
+          <div className="ctools">
+            <label className="csearch"><Search size={16} aria-hidden="true" /><input type="search" placeholder={mode === 'sets' ? 'Search by name or effect (e.g. Crit, Healing)' : 'Search'} value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Search" /></label>
+            <div className="seg" role="group" aria-label="Filter">
+              <button type="button" className={!usedOnly ? 'active' : ''} onClick={() => setUsedOnly(false)}>All</button>
+              <button type="button" className={usedOnly ? 'active' : ''} onClick={() => setUsedOnly(true)}>Used in builds</button>
+            </div>
+          </div>
+          {shown.length === 0 && <p className="cempty">{usedOnly ? 'No builds use these yet. Write the first one!' : `Nothing matches “${query}”.`}</p>}
+          <div className={mode === 'sets' ? 'set-grid' : 'weapon-grid'}>
+            {shown.map((entry) => {
+              const used = usage.get(entry.n.toLowerCase())
+              return (
+                <article key={entry.n} className="set-card">
+                  <div className="set-card-head">
+                    <EntryIcon list={list} name={entry.n} className="lg" />
+                    <div>
+                      <h2>{entry.n}</h2>
+                      {entry.r ? <span className="stars" aria-label={`${entry.r} star`}>{'★'.repeat(Math.min(entry.r, 6))}</span> : null}
+                    </div>
+                  </div>
+                  {entry.d?.length ? (
+                    <dl className="set-effects">
+                      {entry.d.map(([pieces, effect]) => (
+                        <div key={pieces}><dt>{pieces}</dt><dd>{effect}</dd></div>
+                      ))}
+                    </dl>
+                  ) : null}
+                  <div className="set-users">
+                    {used ? (
+                      <>
+                        <span className="set-users-label">Used in {used.builds} build{used.builds === 1 ? '' : 's'} on</span>
+                        <div className="team-faces">
+                          {used.characters.slice(0, 12).map((name) => (
+                            <a key={name} className="face" href={`#builds/${game}/${encodeURIComponent(entry.n)}`} title={`${name} builds using ${entry.n}`}>
+                              <EntryIcon list={catalog.units} name={name} />
+                              <small>{name}</small>
+                            </a>
+                          ))}
+                        </div>
+                      </>
+                    ) : (
+                      <span className="set-users-label muted">No builds use this yet.</span>
+                    )}
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        </>
+      )}
+    </section>
+  )
+}
+
 /** Opens a web search limited to Game8 for this unit's guide. */
 function game8Link(gameName: string, subject: string, kind: 'build' | 'team') {
   const query = `site:game8.co ${gameName} ${subject} ${kind === 'build' ? 'build' : 'best team'}`
@@ -257,11 +362,9 @@ function GuideView({ id }: { id: number }) {
 
       {guide.kind === 'build' ? (
         <div className="build-sheet">
-          <ItemBlock title={info.weapon} items={guide.data.weapons} list={catalog.weapons} />
-          <ItemBlock title={info.sets} items={guide.data.sets} list={catalog.sets} />
-          <InfoBlock title="Main stats" text={guide.data.mainStats} />
-          <InfoBlock title="Substats" text={guide.data.substats} />
-          <InfoBlock title="Skill priority" text={guide.data.skills} />
+          <ItemBlock title={info.weapon || 'Weapons'} items={guide.data.weapons} list={catalog.weapons} />
+          <ItemBlock title={info.sets || 'Sets'} items={guide.data.sets} list={catalog.sets} />
+          {info.fields.map((entry) => <InfoBlock key={entry.key} title={entry.label} text={guide.data[entry.key]} />)}
         </div>
       ) : (
         <>
@@ -317,7 +420,10 @@ function ItemBlock({ title, items, list }: { title: string; items?: string[]; li
           <li key={index}>
             <span className="rank">{index + 1}</span>
             <EntryIcon list={list} name={item} />
-            <span>{item}</span>
+            <div className="item-text">
+              <span>{item}</span>
+              {findEntry(list, item)?.d?.map(([pieces, effect]) => <small key={pieces}><b>{pieces}</b> {effect}</small>)}
+            </div>
           </li>
         ))}
       </ol>
@@ -347,9 +453,9 @@ function GuideEditor({ kind, game, guide, onClose, onSaved }: { kind: 'build' | 
   const [role, setRole] = useState(guide?.data.role ?? '')
   const [weapons, setWeapons] = useState<string[]>(guide?.data.weapons ?? [])
   const [sets, setSets] = useState<string[]>(guide?.data.sets ?? [])
-  const [mainStats, setMainStats] = useState(guide?.data.mainStats ?? '')
-  const [substats, setSubstats] = useState(guide?.data.substats ?? '')
-  const [skills, setSkills] = useState(guide?.data.skills ?? '')
+  const [texts, setTexts] = useState<Record<BuildText, string>>({
+    mainStats: guide?.data.mainStats ?? '', substats: guide?.data.substats ?? '', skills: guide?.data.skills ?? '',
+  })
   const [members, setMembers] = useState<Member[]>(guide?.members.length ? guide.members : [{ name: '', role: '' }, { name: '', role: '' }, { name: '', role: '' }, { name: '', role: '' }])
   const [slot, setSlot] = useState<number | null>(null)
   const [alternatives, setAlternatives] = useState(guide?.data.alternatives ?? '')
@@ -367,7 +473,7 @@ function GuideEditor({ kind, game, guide, onClose, onSaved }: { kind: 'build' | 
     setError('')
     try {
       const payload = kind === 'build'
-        ? { title, character: character[0], body, data: { role, weapons, sets, mainStats, substats, skills } }
+        ? { title, character: character[0], body, data: { role, weapons, sets, ...texts } }
         : { title, body, members: members.filter((member) => member.name.trim()), data: { alternatives } }
       const result = await api<{ id: number }>('/api/guides', guide ? { action: 'update', id: guide.id, ...payload } : { action: 'create', kind, game, ...payload })
       onSaved(result.id)
@@ -389,12 +495,21 @@ function GuideEditor({ kind, game, guide, onClose, onSaved }: { kind: 'build' | 
               <label>Title<input value={title} onChange={(event) => setTitle(event.target.value)} required minLength={3} maxLength={100} placeholder="e.g. Hypercarry crit build" /></label>
               <label>Role<input value={role} onChange={(event) => setRole(event.target.value)} maxLength={40} placeholder="Main DPS, Support, Healer…" /></label>
             </div>
-            <Picker label={info.weapon} list={catalog.weapons} value={weapons} onChange={setWeapons} max={8} />
-            <Picker label={info.sets} list={catalog.sets} value={sets} onChange={setSets} max={8} />
+            {info.weapon && (
+              <Picker label={info.weapon} list={catalog.weapons} value={weapons} onChange={setWeapons} max={8}
+                placeholder={catalog.weapons.length ? undefined : `Type and press Enter${info.weaponHint ? ` (${info.weaponHint})` : ''}`} />
+            )}
+            {info.sets && (
+              <Picker label={info.sets} list={catalog.sets} value={sets} onChange={setSets} max={8}
+                placeholder={catalog.sets.length ? undefined : `Type and press Enter${info.setsHint ? ` (${info.setsHint})` : ''}`} />
+            )}
             <div className="banner-fields">
-              <label>Main stats<input value={mainStats} onChange={(event) => setMainStats(event.target.value)} maxLength={300} placeholder="Body: Crit DMG · Feet: SPD…" /></label>
-              <label>Substats<input value={substats} onChange={(event) => setSubstats(event.target.value)} maxLength={300} placeholder="Crit Rate = Crit DMG > ATK%" /></label>
-              <label className="span-2">Skill priority<input value={skills} onChange={(event) => setSkills(event.target.value)} maxLength={300} placeholder="Ultimate > Skill > Talent > Basic" /></label>
+              {info.fields.map((entry, index) => (
+                <label key={entry.key} className={index === info.fields.length - 1 && info.fields.length % 2 === 1 ? 'span-2' : ''}>
+                  {entry.label}
+                  <input value={texts[entry.key]} onChange={(event) => setTexts({ ...texts, [entry.key]: event.target.value })} maxLength={300} placeholder={entry.placeholder} />
+                </label>
+              ))}
             </div>
           </>
         ) : (

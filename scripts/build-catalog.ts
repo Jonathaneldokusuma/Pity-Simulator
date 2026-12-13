@@ -7,7 +7,8 @@
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 
-type Entry = { n: string; i: string; r?: number }
+/** n: name, i: picture, r: rarity, d: set bonuses as [pieces, effect]. */
+type Entry = { n: string; i: string; r?: number; d?: [string, string][] }
 type Catalog = { units: Entry[]; weapons: Entry[]; sets: Entry[] }
 
 const OUT = 'src/data/catalog'
@@ -17,6 +18,16 @@ async function get<T>(url: string): Promise<T> {
   const response = await fetch(url, { headers: UA })
   if (!response.ok) throw new Error(`${url}: ${response.status}`)
   return response.json() as Promise<T>
+}
+
+/** Removes game markup like <color=...> and {0} placeholders left in effect text. */
+const clean = (text: string) => text.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()
+
+/** Two effects: 2-piece and 4-piece. One effect: `single` (Genshin circlets are 1-piece, Star Rail planars 2-piece). */
+function bonuses(effects: string[], single = '2-piece'): [string, string][] {
+  const list = effects.map(clean).filter(Boolean)
+  const labels = list.length === 1 ? [single] : ['2-piece', '4-piece']
+  return list.slice(0, 2).map((effect, index) => [labels[index], effect])
 }
 
 const byName = (list: Entry[]) => {
@@ -32,7 +43,7 @@ async function genshin(): Promise<Catalog> {
   const [avatars, weapons, relics] = await Promise.all([
     get<Items<{ name: string; icon: string; rank: number; id: string | number }>>(`${base}/avatar`),
     get<Items<{ name: string; icon: string; rank: number }>>(`${base}/weapon`),
-    get<Items<{ name: string; icon: string; levelList: number[] }>>(`${base}/reliquary`),
+    get<Items<{ name: string; icon: string; levelList: number[]; affixList?: Record<string, string> }>>(`${base}/reliquary`),
   ])
   return {
     units: byName(Object.values(avatars.data.items)
@@ -40,7 +51,7 @@ async function genshin(): Promise<Catalog> {
       .map((avatar) => ({ n: avatar.name, i: ui(avatar.icon), r: avatar.rank }))
       .concat([{ n: 'Traveler', i: ui('UI_AvatarIcon_PlayerGirl'), r: 5 }])),
     weapons: byName(Object.values(weapons.data.items).filter((weapon) => weapon.rank >= 3).map((weapon) => ({ n: weapon.name, i: ui(weapon.icon), r: weapon.rank }))),
-    sets: byName(Object.values(relics.data.items).filter((set) => Math.max(...set.levelList) >= 4).map((set) => ({ n: set.name, i: ui(`reliquary/${set.icon}`), r: Math.max(...set.levelList) }))),
+    sets: byName(Object.values(relics.data.items).filter((set) => Math.max(...set.levelList) >= 4).map((set) => ({ n: set.name, i: ui(`reliquary/${set.icon}`), r: Math.max(...set.levelList), d: bonuses(Object.values(set.affixList ?? {}), '1-piece') }))),
   }
 }
 
@@ -54,7 +65,7 @@ async function hsr(): Promise<Catalog> {
   const [characters, cones, relics] = await Promise.all([
     get<Record<string, { id: string; name: string; rarity: number; path: string }>>(`${base}/index_min/en/characters.json`),
     get<Record<string, { id: string; name: string; rarity: number }>>(`${base}/index_min/en/light_cones.json`),
-    get<Record<string, { id: string; name: string }>>(`${base}/index_min/en/relic_sets.json`),
+    get<Record<string, { id: string; name: string; desc?: string[] }>>(`${base}/index_min/en/relic_sets.json`),
   ])
   const units = Object.values(characters).map((character) => {
     // The Trailblazer appears once per path; name each one.
@@ -64,7 +75,7 @@ async function hsr(): Promise<Catalog> {
   return {
     units: byName(units),
     weapons: byName(Object.values(cones).filter((cone) => cone.rarity >= 3).map((cone) => ({ n: cone.name, i: `${base}/icon/light_cone/${cone.id}.png`, r: cone.rarity }))),
-    sets: byName(Object.values(relics).map((set) => ({ n: set.name, i: `${base}/icon/relic/${set.id}.png` }))),
+    sets: byName(Object.values(relics).map((set) => ({ n: set.name, i: `${base}/icon/relic/${set.id}.png`, d: bonuses(set.desc ?? []) }))),
   }
 }
 
@@ -90,10 +101,15 @@ async function wuwa(): Promise<Catalog> {
   const [roles, weapons, echoes] = await Promise.all([
     get<{ roleList: { Name: string; QualityId: number; RoleHeadIcon: string }[] }>(`${base}/character`),
     get<{ weapons: { Name: string; QualityId: number; Icon: string }[] }>(`${base}/weapon`),
-    get<{ Echo: { FetterGroups?: { Name: string; Icon: string }[] }[] }>(`${base}/echo`),
+    get<{ Echo: { FetterGroups?: { Name: string; Icon: string; Fetters?: { Key: number; EffectDescription: string }[] }[] }[] }>(`${base}/echo`),
   ])
   const sets: Entry[] = []
-  for (const echo of echoes.Echo) for (const group of echo.FetterGroups ?? []) sets.push({ n: group.Name, i: group.Icon })
+  for (const echo of echoes.Echo) {
+    for (const group of echo.FetterGroups ?? []) {
+      const fetters = [...(group.Fetters ?? [])].sort((a, b) => a.Key - b.Key)
+      sets.push({ n: group.Name, i: group.Icon, d: fetters.map((fetter) => [`${fetter.Key}-piece`, clean(fetter.EffectDescription)]) })
+    }
+  }
   return {
     units: byName(roles.roleList.map((role) => ({ n: role.Name, i: role.RoleHeadIcon, r: role.QualityId }))),
     weapons: byName(weapons.weapons.filter((weapon) => weapon.QualityId >= 3).map((weapon) => ({ n: weapon.Name, i: weapon.Icon, r: weapon.QualityId }))),

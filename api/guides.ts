@@ -28,16 +28,34 @@ export default handler(async (request) => {
       if (!rows[0]) throw new HttpError(404, 'Guide not found.')
       return json({ guide: rows[0] })
     }
+    // Which characters use each gear set / weapon, counted from published builds.
+    if (params.get('usage') === 'sets' || params.get('usage') === 'weapons') {
+      const game = checkGame(params.get('game'))
+      const rows = params.get('usage') === 'sets'
+        ? await db`
+          SELECT item, count(*)::int AS builds, array_agg(DISTINCT g.character) AS characters
+          FROM guides g, jsonb_array_elements_text(g.data->'sets') AS item
+          WHERE g.game = ${game} AND g.kind = 'build' AND NOT g.hidden
+          GROUP BY item ORDER BY builds DESC LIMIT 500`
+        : await db`
+          SELECT item, count(*)::int AS builds, array_agg(DISTINCT g.character) AS characters
+          FROM guides g, jsonb_array_elements_text(g.data->'weapons') AS item
+          WHERE g.game = ${game} AND g.kind = 'build' AND NOT g.hidden
+          GROUP BY item ORDER BY builds DESC LIMIT 1000`
+      return json({ usage: rows }, 200, { 'cache-control': 'public, s-maxage=60, stale-while-revalidate=600' })
+    }
     const kind = params.get('kind') === 'team' ? 'team' : 'build'
     const game = checkGame(params.get('game'))
     const q = `%${(params.get('q') ?? '').trim().slice(0, 60).replace(/[%_\\]/g, (char) => `\\${char}`)}%`
     const page = Math.max(0, Math.min(100, Number(params.get('page')) || 0))
+    const item = (params.get('item') ?? '').slice(0, 120)
     const top = params.get('sort') !== 'new'
     const guides = await db`
       SELECT g.id, g.kind, g.game, g.title, g.character, g.members, g.score, g.featured, g.created_at, g.updated_at, u.username
       FROM guides g JOIN users u ON u.id = g.user_id
       WHERE g.game = ${game} AND g.kind = ${kind} AND NOT g.hidden
         AND (g.title ILIKE ${q} OR g.character ILIKE ${q} OR g.members::text ILIKE ${q})
+        AND (${item} = '' OR g.data->'sets' ? ${item} OR g.data->'weapons' ? ${item})
       ORDER BY g.featured DESC, CASE WHEN ${top} THEN g.score ELSE 0 END DESC, g.created_at DESC
       LIMIT ${PAGE + 1} OFFSET ${page * PAGE}`
     return json({ guides: guides.slice(0, PAGE), more: guides.length > PAGE })

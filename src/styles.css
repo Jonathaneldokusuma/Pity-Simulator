@@ -1089,3 +1089,29 @@ a.btn { text-decoration: none; color: inherit; }
 /* Search boxes inside forms: icon and input on one line. */
 .form label.picker-search { display: flex; flex-direction: row; align-items: center; gap: 8px; color: var(--soft); }
 .form label.picker-search svg { flex: none; }
+
+/* ---------- Gear sets / weapons pages ---------- */
+.build-tabs { justify-self: start; }
+.build-tabs a { min-height: 38px; display: inline-flex; align-items: center; padding: 0 14px; border-radius: 9px; color: var(--soft); font-weight: 700; text-decoration: none; }
+.build-tabs a.active { background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+.filter-chip { display: inline-flex; gap: 8px; align-items: center; margin-top: 8px; padding: 4px 6px 4px 12px; border-radius: 999px; background: color-mix(in srgb, var(--glow) 15%, transparent); font-size: 0.85rem; }
+.filter-chip a { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; color: var(--ink); text-decoration: none; }
+.filter-chip a:hover { background: var(--card); }
+.set-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.weapon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.set-card { display: grid; gap: 12px; align-content: start; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+.set-card-head { display: flex; gap: 12px; align-items: center; }
+.set-card h2 { font-size: 1.02rem; color: var(--ink); line-height: 1.25; }
+.stars { color: var(--gold, #f5c95c); font-size: 0.8rem; letter-spacing: 1px; }
+.set-effects { margin: 0; display: grid; gap: 8px; }
+.set-effects div { display: grid; grid-template-columns: 64px 1fr; gap: 10px; }
+.set-effects dt { color: var(--glow); font-weight: 800; font-size: 0.8rem; padding-top: 2px; }
+.set-effects dd { margin: 0; color: var(--soft); font-size: 0.9rem; line-height: 1.45; }
+.set-users { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.set-users-label { font-size: 0.8rem; font-weight: 700; color: var(--soft); }
+.set-users .face { text-decoration: none; }
+.set-users .face .entry-icon { width: 44px; height: 44px; }
+.item-list li { align-items: flex-start; }
+.item-text { display: grid; gap: 3px; padding-top: 8px; }
+.item-text small { color: var(--soft); font-size: 0.8rem; line-height: 1.4; }
+.item-text small b { color: var(--glow); margin-right: 4px; }
